@@ -7,13 +7,17 @@ import hu.unideb.inf.core.dto.DeliveryOrderCreateRequest;
 import hu.unideb.inf.core.dto.DeliveryOrderItemResponse;
 import hu.unideb.inf.core.dto.DeliveryOrderResponse;
 import hu.unideb.inf.core.dto.PageResponse;
+import hu.unideb.inf.core.dto.TaskCompleteRequest;
 import hu.unideb.inf.core.dto.TaskCreateRequest;
 import hu.unideb.inf.core.dto.TaskLineResponse;
 import hu.unideb.inf.core.dto.TaskResponse;
 import hu.unideb.inf.core.enums.DeliveryOrderStatus;
+import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
+import hu.unideb.inf.core.exception.ForbiddenOperationException;
+import hu.unideb.inf.core.exception.InvalidTaskStateException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +34,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -165,5 +170,144 @@ class TaskAndDeliveryOrderControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.quantity").isNotEmpty());
+    }
+
+    @Test
+    void taskAndDeliveryOrderTransitionEndpointsWorkAndMapErrors() throws Exception {
+        TaskResponse inProgress = new TaskResponse(
+                20L, TaskType.PICKING, TaskStatus.IN_PROGRESS, 1,
+                100L, "SKU-1", 50L, 5L, "S-01", 0, null, null, null,
+                5, 10L, "DO-2026-100", 3L, null, 2L, null, "Sürgős",
+                List.of(new TaskLineResponse(1L, 50L, 7L, "LOT-1", 5L, "S-01", 0, null, null, null, 5, 0)),
+                NOW, NOW, null, NOW
+        );
+        TaskResponse completed = new TaskResponse(
+                20L, TaskType.PICKING, TaskStatus.COMPLETED, 1,
+                100L, "SKU-1", 50L, 5L, "S-01", 0, null, null, null,
+                5, 10L, "DO-2026-100", 3L, null, 2L, null, "Rendben",
+                List.of(new TaskLineResponse(1L, 50L, 7L, "LOT-1", 5L, "S-01", 0, null, null, null, 5, 5)),
+                NOW, NOW, NOW, NOW
+        );
+        TaskResponse cancelledTask = new TaskResponse(
+                20L, TaskType.PICKING, TaskStatus.CANCELLED, 1,
+                100L, "SKU-1", 50L, 5L, "S-01", 0, null, null, null,
+                5, 10L, "DO-2026-100", 3L, null, 2L, null, "Sürgős",
+                List.of(new TaskLineResponse(1L, 50L, 7L, "LOT-1", 5L, "S-01", 0, null, null, null, 5, 0)),
+                NOW, NOW, null, NOW
+        );
+        DeliveryOrderResponse cancelledOrder = new DeliveryOrderResponse(
+                10L, "DO-2026-100", "Alfa Kft.", DeliveryOrderStatus.CANCELLED,
+                LocalDate.of(2026, 12, 31), 2L, null,
+                List.of(new DeliveryOrderItemResponse(1L, 100L, "SKU-1", "Termék", null, 5, 0)),
+                NOW, NOW
+        );
+
+        when(taskService.accept(20L, 3L)).thenReturn(inProgress);
+        when(taskService.accept(20L, 9L)).thenThrow(new ForbiddenOperationException("Másik raktáros feladata."));
+        when(taskService.accept(21L, 3L)).thenThrow(new InvalidTaskStateException(21L, TaskStatus.COMPLETED, TaskStatus.IN_PROGRESS));
+
+        when(taskService.complete(eq(20L), any(TaskCompleteRequest.class), eq(3L), eq(Role.WORKER)))
+                .thenReturn(completed)
+                .thenThrow(new IllegalArgumentException("A beolvasott polckód nem egyezik."));
+        when(taskService.complete(eq(20L), any(TaskCompleteRequest.class), eq(9L), eq(Role.WORKER)))
+                .thenThrow(new ForbiddenOperationException("Idegen feladat."));
+
+        when(taskService.cancel(eq(20L), eq("Targoncahiba"), eq(3L), eq(Role.WORKER))).thenReturn(cancelledTask);
+        when(taskService.cancel(eq(20L), eq("Query indok"), eq(2L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
+        when(taskService.cancel(eq(20L), eq("Body fallback"), eq(2L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
+        when(taskService.cancel(eq(20L), isNull(), eq(1L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
+
+        when(deliveryOrderService.cancel(10L, "Vevő lemondta")).thenReturn(cancelledOrder);
+        when(deliveryOrderService.cancel(11L, null)).thenThrow(new IllegalArgumentException("Már visszavonva."));
+
+        mockMvc.perform(post("/api/v1/tasks/20/accept").header("X-User-Id", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/accept").header("X-User-Id", "9"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden-operation"));
+
+        mockMvc.perform(post("/api/v1/tasks/21/accept").header("X-User-Id", "3"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-task-state"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/complete")
+                        .header("X-User-Id", "3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"S-01","completedQuantity":5,"note":"Rendben"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/complete")
+                        .header("X-User-Id", "3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"ROSSZ","completedQuantity":5}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/complete")
+                        .header("X-User-Id", "9")
+                        .header("X-User-Role", "WORKER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"S-01","completedQuantity":5}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden-operation"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/complete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"","completedQuantity":0}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.scannedShelfCode").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/tasks/20/cancel")
+                        .header("X-User-Id", "3")
+                        .header("X-User-Role", "WORKER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason":"Targoncahiba"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/cancel")
+                        .header("X-User-Id", "2")
+                        .param("reason", "Query indok"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/cancel")
+                        .header("X-User-Id", "2")
+                        .param("reason", "   ")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason":"Body fallback"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/v1/tasks/20/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/v1/delivery-orders/10/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason":"Vevő lemondta"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/v1/delivery-orders/11/cancel"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
     }
 }
