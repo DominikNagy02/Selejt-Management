@@ -140,6 +140,8 @@ class TaskLifecycleIntegrationTest {
     }
 
     private void cleanUp() {
+        jdbcTemplate.update("DELETE FROM stock_movements");
+        jdbcTemplate.update("DELETE FROM audit_events");
         stockReservationRepository.deleteAll();
         taskRepository.deleteAll();
         deliveryOrderRepository.deleteAll();
