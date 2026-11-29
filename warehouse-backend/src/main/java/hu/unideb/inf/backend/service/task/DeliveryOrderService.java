@@ -12,6 +12,7 @@ import hu.unideb.inf.backend.repository.LotRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.StockReservationRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.backend.service.masterdata.PageMapper;
 import hu.unideb.inf.backend.service.reservation.StockReservationService;
 import hu.unideb.inf.core.dto.DeliveryOrderCreateRequest;
@@ -46,6 +47,7 @@ public class DeliveryOrderService {
     private final TaskRepository taskRepository;
     private final StockReservationRepository stockReservationRepository;
     private final StockReservationService stockReservationService;
+    private final AuditService auditService;
     private final Clock clock;
 
     public DeliveryOrderService(
@@ -55,6 +57,7 @@ public class DeliveryOrderService {
             TaskRepository taskRepository,
             StockReservationRepository stockReservationRepository,
             StockReservationService stockReservationService,
+            AuditService auditService,
             Clock clock
     ) {
         this.deliveryOrderRepository = Objects.requireNonNull(
@@ -72,6 +75,7 @@ public class DeliveryOrderService {
                 stockReservationService,
                 "stockReservationService must not be null"
         );
+        this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -143,7 +147,9 @@ public class DeliveryOrderService {
             ));
         }
 
-        return toResponse(deliveryOrderRepository.saveAndFlush(order));
+        DeliveryOrderEntity saved = deliveryOrderRepository.saveAndFlush(order);
+        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CREATED", "doNumber=" + saved.getDoNumber(), createdBy);
+        return toResponse(saved);
     }
 
     @Transactional
@@ -181,7 +187,9 @@ public class DeliveryOrderService {
         }
 
         order.setStatus(DeliveryOrderStatus.CANCELLED);
-        return toResponse(deliveryOrderRepository.saveAndFlush(order));
+        DeliveryOrderEntity saved = deliveryOrderRepository.saveAndFlush(order);
+        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CANCELLED", reason, null);
+        return toResponse(saved);
     }
 
     public DeliveryOrderEntity getOrderOrThrow(Long id) {

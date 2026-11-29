@@ -4,6 +4,7 @@ import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
 import hu.unideb.inf.core.enums.ZoneType;
@@ -38,11 +39,14 @@ class ZoneServiceTest {
     @Mock
     private WarehouseRepository warehouseRepository;
 
+    @Mock
+    private AuditService auditService;
+
     private ZoneService zoneService;
 
     @BeforeEach
     void setUp() {
-        zoneService = new ZoneService(zoneRepository, warehouseRepository);
+        zoneService = new ZoneService(zoneRepository, warehouseRepository, auditService);
     }
 
     @Test

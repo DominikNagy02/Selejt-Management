@@ -17,6 +17,8 @@ import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.StockReservationRepository;
 import hu.unideb.inf.backend.repository.TaskLineRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
+import hu.unideb.inf.backend.service.audit.StockMovementCommand;
 import hu.unideb.inf.backend.service.inventory.InventoryService;
 import hu.unideb.inf.backend.service.masterdata.PageMapper;
 import hu.unideb.inf.backend.service.reservation.ReservationCommand;
@@ -66,6 +68,7 @@ public class TaskService {
     private final StockReservationService stockReservationService;
     private final TaskStateMachine taskStateMachine;
     private final InventoryService inventoryService;
+    private final AuditService auditService;
     private final Clock clock;
 
     public TaskService(
@@ -80,6 +83,7 @@ public class TaskService {
             StockReservationService stockReservationService,
             TaskStateMachine taskStateMachine,
             InventoryService inventoryService,
+            AuditService auditService,
             Clock clock
     ) {
         this.taskRepository = Objects.requireNonNull(taskRepository, "taskRepository must not be null");
@@ -105,6 +109,7 @@ public class TaskService {
         );
         this.taskStateMachine = Objects.requireNonNull(taskStateMachine, "taskStateMachine must not be null");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService must not be null");
+        this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -178,7 +183,15 @@ public class TaskService {
             case SCRAP -> createScrapLines(task, request);
         }
 
-        return toResponse(taskRepository.saveAndFlush(task));
+        TaskEntity saved = taskRepository.saveAndFlush(task);
+        auditService.recordEvent(
+                "TASK",
+                saved.getId(),
+                "CREATED",
+                "type=" + saved.getTaskType() + ", priority=" + saved.getPriority(),
+                createdBy
+        );
+        return toResponse(saved);
     }
 
     @Transactional
@@ -193,7 +206,9 @@ public class TaskService {
         task.setAssignedTo(workerId);
         task.setStatus(TaskStatus.IN_PROGRESS);
         task.setStartedAt(Instant.now(clock));
-        return toResponse(taskRepository.saveAndFlush(task));
+        TaskEntity saved = taskRepository.saveAndFlush(task);
+        auditService.recordEvent("TASK", saved.getId(), "ACCEPTED", "assignedTo=" + workerId, workerId);
+        return toResponse(saved);
     }
 
     @Transactional
@@ -210,9 +225,9 @@ public class TaskService {
 
         for (TaskLineEntity line : task.getLines()) {
             switch (task.getTaskType()) {
-                case PICKING -> completePickingLine(line);
-                case TRANSFER -> completeTransferLine(line, request.note());
-                case SCRAP -> completeScrapLine(line, request.note());
+                case PICKING -> completePickingLine(task, line, request.note(), actorId);
+                case TRANSFER -> completeTransferLine(task, line, request.note(), actorId);
+                case SCRAP -> completeScrapLine(task, line, request.note(), actorId);
                 case PUTAWAY -> line.setConfirmedQuantity(line.getQuantity());
             }
             taskLineRepository.saveAndFlush(line);
@@ -225,7 +240,15 @@ public class TaskService {
         if (request.note() != null && !request.note().isBlank()) {
             task.setNote(request.note().trim());
         }
-        return toResponse(taskRepository.saveAndFlush(task));
+        TaskEntity saved = taskRepository.saveAndFlush(task);
+        auditService.recordEvent(
+                "TASK",
+                saved.getId(),
+                "COMPLETED",
+                "type=" + saved.getTaskType() + ", shelf=" + request.scannedShelfCode().trim(),
+                actorId
+        );
+        return toResponse(saved);
     }
 
     @Transactional
@@ -251,7 +274,9 @@ public class TaskService {
         task.setStatus(TaskStatus.CANCELLED);
         task.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : null);
         task.setCancelledAt(Instant.now(clock));
-        return toResponse(taskRepository.saveAndFlush(task));
+        TaskEntity saved = taskRepository.saveAndFlush(task);
+        auditService.recordEvent("TASK", saved.getId(), "CANCELLED", saved.getCancelReason(), actorId);
+        return toResponse(saved);
     }
 
     private void verifyScannedShelfCode(TaskEntity task, String scannedShelfCode) {
@@ -272,7 +297,7 @@ public class TaskService {
                 : line.getTargetShelf();
     }
 
-    private void completePickingLine(TaskLineEntity line) {
+    private void completePickingLine(TaskEntity task, TaskLineEntity line, String note, Long actorId) {
         for (StockReservationEntity reservation : stockReservationRepository.findByTaskLineId(line.getId())) {
             if (reservation.getStatus() == ReservationStatus.ACTIVE) {
                 stockReservationService.consume(reservation.getId());
@@ -283,9 +308,20 @@ public class TaskService {
         if (doLine != null) {
             doLine.setPickedQuantity(Math.min(doLine.getQuantity(), doLine.getPickedQuantity() + line.getQuantity()));
         }
+        auditService.recordMovement(StockMovementCommand.picking(
+                line.getLot(),
+                line.getSourceItem(),
+                line.getSourceShelf(),
+                line.getSourceTierLevel(),
+                line.getQuantity(),
+                note,
+                task,
+                task.getDeliveryOrder(),
+                actorId
+        ));
     }
 
-    private void completeTransferLine(TaskLineEntity line, String note) {
+    private void completeTransferLine(TaskEntity task, TaskLineEntity line, String note, Long actorId) {
         releaseActiveLineReservations(line);
 
         InventoryItemEntity sourceItem = inventoryItemRepository.findById(line.getSourceItem().getId())
@@ -311,7 +347,7 @@ public class TaskService {
                 defaultTier(line.getTargetTierLevel()),
                 line.getQuantity(),
                 note
-        ));
+        ), actorId, task);
 
         if (!otherActiveReservations.isEmpty()) {
             InventoryItemEntity targetItem = inventoryItemRepository.findById(moved.inventoryItemId())
@@ -327,10 +363,10 @@ public class TaskService {
         line.setConfirmedQuantity(line.getQuantity());
     }
 
-    private void completeScrapLine(TaskLineEntity line, String note) {
+    private void completeScrapLine(TaskEntity task, TaskLineEntity line, String note, Long actorId) {
         releaseActiveLineReservations(line);
         String reason = note != null && !note.isBlank() ? note.trim() : "Selejtezési feladat lezárva";
-        inventoryService.scrap(new ScrapRequest(line.getSourceItem().getId(), line.getQuantity(), reason));
+        inventoryService.scrap(new ScrapRequest(line.getSourceItem().getId(), line.getQuantity(), reason), actorId, task);
         line.setConfirmedQuantity(line.getQuantity());
     }
 
