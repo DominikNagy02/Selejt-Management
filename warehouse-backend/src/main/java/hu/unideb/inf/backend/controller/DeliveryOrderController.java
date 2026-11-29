@@ -56,4 +56,13 @@ public class DeliveryOrderController {
     public DeliveryOrderResponse findById(@PathVariable("id") Long id) {
         return deliveryOrderService.findById(id);
     }
+
+    @PostMapping("/{id}/cancel")
+    public DeliveryOrderResponse cancel(
+            @PathVariable("id") Long id,
+            @RequestParam(name = "reason", required = false) String reason,
+            @Valid @RequestBody(required = false) CancelRequest body
+    ) {
+        return deliveryOrderService.cancel(id, CancelRequest.resolveReason(reason, body));
+    }
 }

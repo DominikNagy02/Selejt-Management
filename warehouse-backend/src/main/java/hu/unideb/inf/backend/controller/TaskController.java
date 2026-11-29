@@ -2,8 +2,10 @@ package hu.unideb.inf.backend.controller;
 
 import hu.unideb.inf.backend.service.task.TaskService;
 import hu.unideb.inf.core.dto.PageResponse;
+import hu.unideb.inf.core.dto.TaskCompleteRequest;
 import hu.unideb.inf.core.dto.TaskCreateRequest;
 import hu.unideb.inf.core.dto.TaskResponse;
+import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
 import jakarta.validation.Valid;
@@ -64,5 +66,34 @@ public class TaskController {
     @GetMapping("/{id}")
     public TaskResponse findById(@PathVariable("id") Long id) {
         return taskService.findById(id);
+    }
+
+    @PostMapping("/{id}/accept")
+    public TaskResponse accept(
+            @PathVariable("id") Long id,
+            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long workerId
+    ) {
+        return taskService.accept(id, workerId);
+    }
+
+    @PostMapping("/{id}/complete")
+    public TaskResponse complete(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody TaskCompleteRequest request,
+            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long actorId,
+            @RequestHeader(name = "X-User-Role", defaultValue = "WORKER") Role actorRole
+    ) {
+        return taskService.complete(id, request, actorId, actorRole);
+    }
+
+    @PostMapping("/{id}/cancel")
+    public TaskResponse cancel(
+            @PathVariable("id") Long id,
+            @RequestParam(name = "reason", required = false) String reason,
+            @Valid @RequestBody(required = false) CancelRequest body,
+            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long actorId,
+            @RequestHeader(name = "X-User-Role", defaultValue = "DISPATCHER") Role actorRole
+    ) {
+        return taskService.cancel(id, CancelRequest.resolveReason(reason, body), actorId, actorRole);
     }
 }
