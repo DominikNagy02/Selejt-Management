@@ -9,11 +9,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.time.Clock;
@@ -39,6 +42,10 @@ public class GlobalExceptionHandler {
             "A kérés törzse nem olvasható vagy hibás JSON formátumú.";
     public static final String INVALID_PARAMETER_CODE = "invalid-parameter";
     public static final String INVALID_PARAMETER_TITLE = "Invalid Request Parameter";
+    public static final String NOT_FOUND_CODE = "not-found";
+    public static final String NOT_FOUND_TITLE = "Not Found";
+    public static final String METHOD_NOT_ALLOWED_CODE = "method-not-allowed";
+    public static final String METHOD_NOT_ALLOWED_TITLE = "Method Not Allowed";
     public static final String INTERNAL_ERROR_CODE = "internal-error";
     public static final String INTERNAL_ERROR_TITLE = "Internal Server Error";
     public static final String INTERNAL_ERROR_DETAIL = "Váratlan szerverhiba történt.";
@@ -162,6 +169,34 @@ public class GlobalExceptionHandler {
                 INVALID_PARAMETER_CODE,
                 INVALID_PARAMETER_TITLE,
                 detail,
+                request
+        );
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ProblemDetail handleNotFound(
+            Exception ex,
+            HttpServletRequest request
+    ) {
+        return problem(
+                HttpStatus.NOT_FOUND,
+                NOT_FOUND_CODE,
+                NOT_FOUND_TITLE,
+                "A kért végpont vagy oldal nem található: " + request.getRequestURI(),
+                request
+        );
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ProblemDetail handleMethodNotAllowed(
+            HttpRequestMethodNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        return problem(
+                HttpStatus.METHOD_NOT_ALLOWED,
+                METHOD_NOT_ALLOWED_CODE,
+                METHOD_NOT_ALLOWED_TITLE,
+                "A HTTP metódus nem támogatott ezen a végponton: " + ex.getMethod(),
                 request
         );
     }
