@@ -15,3 +15,4 @@ spring:
         format_sql: true
   flyway:
     enabled: true
+    locations: classpath:db/migration,classpath:db/seed
