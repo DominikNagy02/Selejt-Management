@@ -1,20 +1,32 @@
 package hu.unideb.inf.backend.service.masterdata;
 
+import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
 import hu.unideb.inf.backend.model.entity.ProductEntity;
+import hu.unideb.inf.backend.model.entity.ShelfEntity;
+import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
+import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.CapacityViolation;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
+import hu.unideb.inf.core.exception.ZoneMismatchException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 
 @Service
@@ -24,12 +36,27 @@ public class ProductService {
     private static final String RESOURCE_TYPE = "Product";
 
     private final ProductRepository productRepository;
+    private final InventoryItemRepository inventoryItemRepository;
+    private final ShelfRepository shelfRepository;
     private final AuditService auditService;
 
-    public ProductService(ProductRepository productRepository, AuditService auditService) {
+    public ProductService(
+            ProductRepository productRepository,
+            InventoryItemRepository inventoryItemRepository,
+            ShelfRepository shelfRepository,
+            AuditService auditService
+    ) {
         this.productRepository = Objects.requireNonNull(
                 productRepository,
                 "productRepository must not be null"
+        );
+        this.inventoryItemRepository = Objects.requireNonNull(
+                inventoryItemRepository,
+                "inventoryItemRepository must not be null"
+        );
+        this.shelfRepository = Objects.requireNonNull(
+                shelfRepository,
+                "shelfRepository must not be null"
         );
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
     }
@@ -127,15 +154,18 @@ public class ProductService {
             throw DuplicateResourceException.of(RESOURCE_TYPE, "barcode", barcode);
         }
 
+        ZoneType newZoneType = request.requiredZoneType() != null
+                ? request.requiredZoneType()
+                : entity.getRequiredZoneType();
+        synchronizeLiveStockOnUpdate(entity, sku, request.unitWeightKg(), request.unitVolumeM3(), newZoneType);
+
         entity.setSku(sku);
         entity.setBarcode(barcode);
         entity.setName(request.name().trim());
         entity.setDescription(normalizeOptionalText(request.description()));
         entity.setUnitWeightKg(request.unitWeightKg());
         entity.setUnitVolumeM3(request.unitVolumeM3());
-        if (request.requiredZoneType() != null) {
-            entity.setRequiredZoneType(request.requiredZoneType());
-        }
+        entity.setRequiredZoneType(newZoneType);
         entity.setMinStockLevel(request.minStockLevel());
         if (request.active() != null) {
             entity.setActive(request.active());
@@ -152,6 +182,75 @@ public class ProductService {
         ProductEntity saved = productRepository.save(entity);
         auditService.recordEvent("PRODUCT", saved.getId(), "DEACTIVATED", "sku=" + saved.getSku(), null);
         return toResponse(saved);
+    }
+
+    private void synchronizeLiveStockOnUpdate(
+            ProductEntity entity,
+            String sku,
+            BigDecimal newUnitWeightKg,
+            BigDecimal newUnitVolumeM3,
+            ZoneType newZoneType
+    ) {
+        boolean zoneChanged = entity.getRequiredZoneType() != newZoneType;
+        boolean weightChanged = entity.getUnitWeightKg().compareTo(newUnitWeightKg) != 0;
+        boolean volumeChanged = entity.getUnitVolumeM3().compareTo(newUnitVolumeM3) != 0;
+        if (!zoneChanged && !weightChanged && !volumeChanged) {
+            return;
+        }
+
+        List<InventoryItemEntity> liveItems = inventoryItemRepository.findByLotProductId(entity.getId()).stream()
+                .filter(item -> item.getStatus() != InventoryStatus.DEPLETED && item.getQuantity() > 0)
+                .toList();
+        if (liveItems.isEmpty()) {
+            return;
+        }
+
+        if (zoneChanged) {
+            for (InventoryItemEntity item : liveItems) {
+                ShelfEntity shelf = item.getShelf();
+                if (shelf.getZone().getZoneType() != newZoneType) {
+                    throw new ZoneMismatchException(sku, newZoneType, shelf.getCode(), shelf.getZone().getZoneType());
+                }
+            }
+        }
+
+        if (weightChanged || volumeChanged) {
+            BigDecimal weightDeltaPerUnit = newUnitWeightKg.subtract(entity.getUnitWeightKg());
+            BigDecimal volumeDeltaPerUnit = newUnitVolumeM3.subtract(entity.getUnitVolumeM3());
+            Map<Long, ShelfEntity> shelvesById = new LinkedHashMap<>();
+            Map<Long, Integer> quantityByShelf = new LinkedHashMap<>();
+            for (InventoryItemEntity item : liveItems) {
+                ShelfEntity shelf = item.getShelf();
+                shelvesById.putIfAbsent(shelf.getId(), shelf);
+                quantityByShelf.merge(shelf.getId(), item.getQuantity(), Integer::sum);
+            }
+
+            for (Map.Entry<Long, Integer> entry : quantityByShelf.entrySet()) {
+                ShelfEntity shelf = shelvesById.get(entry.getKey());
+                BigDecimal qty = BigDecimal.valueOf(entry.getValue());
+                BigDecimal newWeight = shelf.getCurrentWeightKg()
+                        .add(weightDeltaPerUnit.multiply(qty))
+                        .max(BigDecimal.ZERO);
+                BigDecimal newVolume = shelf.getCurrentVolumeM3()
+                        .add(volumeDeltaPerUnit.multiply(qty))
+                        .max(BigDecimal.ZERO);
+
+                List<CapacityViolation> violations = new ArrayList<>();
+                if (newWeight.compareTo(shelf.getMaxWeightKg()) > 0) {
+                    violations.add(new CapacityViolation("weight", shelf.getMaxWeightKg(), newWeight, "kg"));
+                }
+                if (newVolume.compareTo(shelf.getMaxVolumeM3()) > 0) {
+                    violations.add(new CapacityViolation("volume", shelf.getMaxVolumeM3(), newVolume, "m³"));
+                }
+                if (!violations.isEmpty()) {
+                    throw new ShelfCapacityExceededException(shelf.getCode(), violations);
+                }
+
+                shelf.setCurrentWeightKg(newWeight);
+                shelf.setCurrentVolumeM3(newVolume);
+                shelfRepository.save(shelf);
+            }
+        }
     }
 
     private ProductEntity getProductOrThrow(Long id) {
