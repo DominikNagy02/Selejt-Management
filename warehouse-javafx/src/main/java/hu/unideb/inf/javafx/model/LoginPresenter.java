@@ -41,7 +41,7 @@ public class LoginPresenter {
 
         return api.login(username.trim(), password)
                 .thenApply(result -> {
-                    session.start(result.jwtToken(), result.username(), result.role());
+                    session.start(result);
                     return LoginOutcome.ok("Sikeres bejelentkezés: " + result.username());
                 })
                 .exceptionally(throwable -> {

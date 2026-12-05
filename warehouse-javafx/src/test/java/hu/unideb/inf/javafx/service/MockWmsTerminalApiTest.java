@@ -1,5 +1,12 @@
 package hu.unideb.inf.javafx.service;
 
+import hu.unideb.inf.core.dto.InboundRequest;
+import hu.unideb.inf.core.dto.TaskCompleteRequest;
+import hu.unideb.inf.core.dto.TaskResponse;
+import hu.unideb.inf.core.dto.TransferRequest;
+import hu.unideb.inf.core.enums.InventoryStatus;
+import hu.unideb.inf.core.enums.Role;
+import hu.unideb.inf.core.enums.TaskStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -7,7 +14,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,75 +31,97 @@ class MockWmsTerminalApiTest {
     @Test
     void loginSucceedsForDemoUsersAndFailsWith401Otherwise() {
         var worker = api.login("worker", "worker123").join();
-        assertEquals("WORKER", worker.role());
+        assertEquals(Role.WORKER, worker.role());
+        assertEquals("mock-jwt-worker-token", worker.token());
 
         var admin = api.login("admin", "admin123").join();
-        assertEquals("ADMIN", admin.role());
+        assertEquals(Role.ADMIN, admin.role());
 
         ApiProblemException problem = assertApiProblem(() -> api.login("worker", "rossz").join());
         assertEquals(401, problem.getStatus());
     }
 
     @Test
+    void resolvesProductByBarcodeShelfByCodeAndInventoryByShelf() {
+        var product = api.findProductByBarcode("5991234567890").join();
+        assertEquals(1L, product.id());
+        assertEquals(404, assertApiProblem(() -> api.findProductByBarcode("unknown").join()).getStatus());
+        assertEquals(404, assertApiProblem(() -> api.findProductByBarcode(null).join()).getStatus());
+
+        var shelf = api.findShelfByCode("s-04-12").join();
+        assertEquals(45L, shelf.id());
+        assertEquals(404, assertApiProblem(() -> api.findShelfByCode("S-99-99").join()).getStatus());
+        assertEquals(404, assertApiProblem(() -> api.findShelfByCode(null).join()).getStatus());
+
+        var inventory = api.fetchInventoryByShelf(45L).join();
+        assertEquals(1, inventory.size());
+        assertEquals(501L, inventory.get(0).inventoryItemId());
+    }
+
+    @Test
     void suggestShelvesReturnsOptionsOrEmptyForInvalidInput() {
-        assertEquals(3, api.suggestShelves("5991234567890", 10).join().size());
-        assertTrue(api.suggestShelves("", 10).join().isEmpty());
-        assertTrue(api.suggestShelves("5991234567890", 0).join().isEmpty());
+        assertEquals(3, api.suggestShelves(1L, 10).join().size());
+        assertTrue(api.suggestShelves(0L, 10).join().isEmpty());
+        assertTrue(api.suggestShelves(1L, 0).join().isEmpty());
     }
 
     @Test
     void submitInboundHandlesSuccess400And409() {
-        var ok = api.submitInbound(new WmsTerminalApi.InboundRequest(
-                "5991234567890", 45L, 0, "BATCH-1", 20, LocalDate.of(2027, 12, 31)
+        var ok = api.submitInbound(new InboundRequest(
+                1L, 45L, 0, "BATCH-1", LocalDate.of(2027, 12, 31), 20
         )).join();
-        assertEquals("STORED", ok.status());
+        assertEquals(InventoryStatus.STORED, ok.status());
         assertEquals(20, ok.quantity());
 
-        ApiProblemException badReq = assertApiProblem(() -> api.submitInbound(
-                new WmsTerminalApi.InboundRequest("599", 45L, 0, "B1", 0, null)
-        ).join());
-        assertEquals(400, badReq.getStatus());
+        var fallback = api.submitInbound(new InboundRequest(
+                99L, 99L, null, "BATCH-2", null, 5
+        )).join();
+        assertEquals(0, fallback.tierLevel());
 
-        ApiProblemException conflict = assertApiProblem(() -> api.submitInbound(
-                new WmsTerminalApi.InboundRequest("599", 45L, 0, "B1", 150, null)
-        ).join());
-        assertEquals(409, conflict.getStatus());
+        assertEquals(400, assertApiProblem(() -> api.submitInbound(null).join()).getStatus());
+        assertEquals(400, assertApiProblem(() -> api.submitInbound(
+                new InboundRequest(1L, 45L, 0, "B1", null, 0)
+        ).join()).getStatus());
+        assertEquals(409, assertApiProblem(() -> api.submitInbound(
+                new InboundRequest(1L, 45L, 0, "B1", null, 150)
+        ).join()).getStatus());
     }
 
     @Test
     void taskLifecycleTransitionsAndRejectsInvalidStates() {
-        List<WmsTerminalApi.TerminalTask> tasks = api.fetchMyTasks().join();
+        List<TaskResponse> tasks = api.fetchMyTasks().join();
         assertEquals(2, tasks.size());
         assertEquals(1, tasks.get(0).priority());
 
-        // PENDING -> COMPLETED tilos
-        assertEquals(409, assertApiProblem(() -> api.completeTask(1L).join()).getStatus());
+        TaskCompleteRequest completeReq = new TaskCompleteRequest("S-04-12", 25, "Rendben");
 
-        // PENDING -> IN_PROGRESS -> COMPLETED
-        assertEquals("IN_PROGRESS", api.acceptTask(1L).join().status());
+        assertEquals(400, assertApiProblem(() -> api.completeTask(1L, null).join()).getStatus());
+        assertEquals(400, assertApiProblem(() -> api.completeTask(1L, new TaskCompleteRequest(" ", 10, null)).join()).getStatus());
+        assertEquals(409, assertApiProblem(() -> api.completeTask(1L, completeReq).join()).getStatus());
+
+        assertEquals(TaskStatus.IN_PROGRESS, api.acceptTask(1L).join().status());
         assertEquals(409, assertApiProblem(() -> api.acceptTask(1L).join()).getStatus());
-        assertEquals("COMPLETED", api.completeTask(1L).join().status());
+        assertEquals(TaskStatus.COMPLETED, api.completeTask(1L, completeReq).join().status());
 
-        // Nem létező feladat -> 404
         assertEquals(404, assertApiProblem(() -> api.acceptTask(999L).join()).getStatus());
-        assertEquals(404, assertApiProblem(() -> api.completeTask(999L).join()).getStatus());
+        assertEquals(404, assertApiProblem(() -> api.completeTask(999L, completeReq).join()).getStatus());
     }
 
     @Test
-    void submitTransferHandlesSuccessSameLocationAnd409() {
-        assertDoesNotThrow(() -> api.submitTransfer(
-                new WmsTerminalApi.TransferRequest("S-01-01", 0, "S-02-01", 0, 15)
-        ).join());
+    void submitTransferHandlesSuccessValidationSameLocationAnd409() {
+        var transferred = api.submitTransfer(
+                new TransferRequest(501L, 11L, 0, 25L, 0, 15, "Átrendezés")
+        ).join();
+        assertEquals("S-02-05", transferred.shelfCode());
+        assertEquals(15, transferred.quantity());
 
-        ApiProblemException same = assertApiProblem(() -> api.submitTransfer(
-                new WmsTerminalApi.TransferRequest("S-01-01", 1, "s-01-01", 1, 10)
-        ).join());
-        assertEquals(400, same.getStatus());
-
-        ApiProblemException tooMuch = assertApiProblem(() -> api.submitTransfer(
-                new WmsTerminalApi.TransferRequest("S-01-01", 0, "S-02-01", 0, 200)
-        ).join());
-        assertEquals(409, tooMuch.getStatus());
+        assertEquals(400, assertApiProblem(() -> api.submitTransfer(null).join()).getStatus());
+        assertEquals(400, assertApiProblem(() -> api.submitTransfer(
+                new TransferRequest(501L, 11L, 1, 11L, 1, 10, "Hiba")
+        ).join()).getStatus());
+        assertEquals(409, assertApiProblem(() -> api.submitTransfer(
+                new TransferRequest(501L, 11L, 0, 25L, 0, 200, "Túl sok")
+        ).join()).getStatus());
     }
 
     private ApiProblemException assertApiProblem(Runnable action) {

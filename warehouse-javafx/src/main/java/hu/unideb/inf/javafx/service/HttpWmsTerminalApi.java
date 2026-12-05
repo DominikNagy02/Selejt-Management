@@ -5,6 +5,17 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import hu.unideb.inf.core.dto.InboundRequest;
+import hu.unideb.inf.core.dto.InboundResponse;
+import hu.unideb.inf.core.dto.LoginRequest;
+import hu.unideb.inf.core.dto.LoginResponse;
+import hu.unideb.inf.core.dto.PageResponse;
+import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
+import hu.unideb.inf.core.dto.TaskCompleteRequest;
+import hu.unideb.inf.core.dto.TaskResponse;
+import hu.unideb.inf.core.dto.TransferRequest;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -65,48 +76,80 @@ public class HttpWmsTerminalApi implements WmsTerminalApi {
     }
 
     @Override
-    public CompletableFuture<LoginResult> login(String username, String password) {
-        Map<String, String> payload = Map.of("username", username, "password", password);
-        return sendPost("/api/v1/auth/login", payload, false, new TypeReference<>() {});
+    public CompletableFuture<LoginResponse> login(String username, String password) {
+        return sendPost(
+                "/api/v1/auth/login",
+                new LoginRequest(username, password),
+                false,
+                new TypeReference<>() {}
+        );
     }
 
     @Override
-    public CompletableFuture<List<ShelfSuggestion>> suggestShelves(String productBarcode, int quantity) {
-        String encodedBarcode = URLEncoder.encode(productBarcode, StandardCharsets.UTF_8);
-        String path = "/api/v1/inventory/suggest-shelf?barcode=" + encodedBarcode + "&quantity=" + quantity;
+    public CompletableFuture<ProductResponse> findProductByBarcode(String barcode) {
+        String path = "/api/v1/products/barcode/" + encodePathSegment(barcode);
         return sendGet(path, new TypeReference<>() {});
     }
 
     @Override
-    public CompletableFuture<InboundResult> submitInbound(InboundRequest request) {
+    public CompletableFuture<ShelfResponse> findShelfByCode(String shelfCode) {
+        String path = "/api/v1/shelves/code/" + encodePathSegment(shelfCode);
+        return sendGet(path, new TypeReference<>() {});
+    }
+
+    @Override
+    public CompletableFuture<List<InboundResponse>> fetchInventoryByShelf(long shelfId) {
+        String path = "/api/v1/inventory?shelfId=" + shelfId;
+        return sendGet(path, new TypeReference<PageResponse<InboundResponse>>() {})
+                .thenApply(this::extractContent);
+    }
+
+    @Override
+    public CompletableFuture<List<ShelfSuggestionResponse>> suggestShelves(long productId, int quantity) {
+        String path = "/api/v1/inventory/suggest-shelf?productId=" + productId + "&quantity=" + quantity;
+        return sendGet(path, new TypeReference<>() {});
+    }
+
+    @Override
+    public CompletableFuture<InboundResponse> submitInbound(InboundRequest request) {
         return sendPost("/api/v1/inventory/inbound", request, true, new TypeReference<>() {});
     }
 
     @Override
-    public CompletableFuture<List<TerminalTask>> fetchMyTasks() {
-        return sendGet("/api/v1/tasks/my-tasks", new TypeReference<>() {});
+    public CompletableFuture<List<TaskResponse>> fetchMyTasks() {
+        return sendGet("/api/v1/tasks/my-tasks", new TypeReference<PageResponse<TaskResponse>>() {})
+                .thenApply(this::extractContent);
     }
 
     @Override
-    public CompletableFuture<TerminalTask> acceptTask(long taskId) {
+    public CompletableFuture<TaskResponse> acceptTask(long taskId) {
         return sendPost("/api/v1/tasks/" + taskId + "/accept", null, true, new TypeReference<>() {});
     }
 
     @Override
-    public CompletableFuture<TerminalTask> completeTask(long taskId) {
-        return sendPost("/api/v1/tasks/" + taskId + "/complete", null, true, new TypeReference<>() {});
+    public CompletableFuture<TaskResponse> completeTask(long taskId, TaskCompleteRequest request) {
+        return sendPost("/api/v1/tasks/" + taskId + "/complete", request, true, new TypeReference<>() {});
     }
 
     @Override
-    public CompletableFuture<Void> submitTransfer(TransferRequest request) {
-        return sendPost("/api/v1/inventory/transfer", request, true, null);
+    public CompletableFuture<InboundResponse> submitTransfer(TransferRequest request) {
+        return sendPost("/api/v1/inventory/transfer", request, true, new TypeReference<>() {});
     }
 
-    // --- Belső HTTP segédmetódusok ---
+    // --- Belső segédmetódusok ---
+
+    private <T> List<T> extractContent(PageResponse<T> page) {
+        return (page == null || page.content() == null) ? List.of() : page.content();
+    }
+
+    private String encodePathSegment(String value) {
+        return URLEncoder.encode(value == null ? "" : value.trim(), StandardCharsets.UTF_8)
+                .replace("+", "%20");
+    }
 
     private <T> CompletableFuture<T> sendGet(String path, TypeReference<T> responseType) {
-        HttpRequest.Builder builder = baseRequest(path, true).GET();
-        return execute(builder.build(), responseType);
+        HttpRequest request = baseRequest(path, true).GET().build();
+        return execute(request, responseType);
     }
 
     private <T> CompletableFuture<T> sendPost(
@@ -117,10 +160,11 @@ public class HttpWmsTerminalApi implements WmsTerminalApi {
     ) {
         try {
             String json = (body == null) ? "" : objectMapper.writeValueAsString(body);
-            HttpRequest.Builder builder = baseRequest(path, authenticated)
+            HttpRequest request = baseRequest(path, authenticated)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
-            return execute(builder.build(), responseType);
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                    .build();
+            return execute(request, responseType);
         } catch (Exception e) {
             return CompletableFuture.failedFuture(
                     new ApiProblemException(0, "Kérés összeállítási hiba", e.getMessage(), "about:blank", Map.of())
@@ -136,6 +180,12 @@ public class HttpWmsTerminalApi implements WmsTerminalApi {
 
         if (authenticated && session != null) {
             session.getAuthorizationHeader().ifPresent(header -> builder.header("Authorization", header));
+            if (session.getUserId() != null) {
+                builder.header("X-User-Id", String.valueOf(session.getUserId()));
+            }
+            if (session.getRole() != null && !session.getRole().isBlank()) {
+                builder.header("X-User-Role", session.getRole());
+            }
         }
         return builder;
     }
