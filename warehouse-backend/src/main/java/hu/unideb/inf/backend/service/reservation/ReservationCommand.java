@@ -13,7 +13,8 @@ public record ReservationCommand(
         Long createdBy,
         Long warehouseId,
         TaskLineEntity taskLine,
-        DeliveryOrderLineEntity deliveryOrderLine
+        DeliveryOrderLineEntity deliveryOrderLine,
+        Long lotId
 ) {
     public ReservationCommand {
         Objects.requireNonNull(productId, "productId must not be null");
@@ -24,6 +25,18 @@ public record ReservationCommand(
         }
     }
 
+    public ReservationCommand(
+            Long productId,
+            int quantity,
+            ReservationType reservationType,
+            Long createdBy,
+            Long warehouseId,
+            TaskLineEntity taskLine,
+            DeliveryOrderLineEntity deliveryOrderLine
+    ) {
+        this(productId, quantity, reservationType, createdBy, warehouseId, taskLine, deliveryOrderLine, null);
+    }
+
     public static ReservationCommand forPicking(
             Long productId,
             int quantity,
@@ -32,6 +45,18 @@ public record ReservationCommand(
             TaskLineEntity taskLine,
             DeliveryOrderLineEntity deliveryOrderLine
     ) {
+        return forPicking(productId, quantity, createdBy, warehouseId, taskLine, deliveryOrderLine, null);
+    }
+
+    public static ReservationCommand forPicking(
+            Long productId,
+            int quantity,
+            Long createdBy,
+            Long warehouseId,
+            TaskLineEntity taskLine,
+            DeliveryOrderLineEntity deliveryOrderLine,
+            Long lotId
+    ) {
         return new ReservationCommand(
                 productId,
                 quantity,
@@ -39,7 +64,8 @@ public record ReservationCommand(
                 createdBy,
                 warehouseId,
                 taskLine,
-                deliveryOrderLine
+                deliveryOrderLine,
+                lotId
         );
     }
 
@@ -57,6 +83,7 @@ public record ReservationCommand(
                 createdBy,
                 warehouseId,
                 taskLine,
+                null,
                 null
         );
     }

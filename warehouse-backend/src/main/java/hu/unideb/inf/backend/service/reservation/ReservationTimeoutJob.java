@@ -22,11 +22,10 @@ public class ReservationTimeoutJob {
     }
 
     @Scheduled(fixedDelayString = "${wms.reservation.cleanup-interval-ms:60000}")
-    public int releaseExpiredReservations() {
+    public void releaseExpiredReservations() {
         int expiredCount = stockReservationService.expireOverdueReservations();
         if (expiredCount > 0) {
             log.info("Auto-released {} expired stock reservation(s)", expiredCount);
         }
-        return expiredCount;
     }
 }

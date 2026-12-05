@@ -20,8 +20,16 @@ import hu.unideb.inf.core.enums.ReservationType;
 import hu.unideb.inf.core.exception.InsufficientStockException;
 import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import jakarta.persistence.OptimisticLockException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -37,6 +45,8 @@ import java.util.Objects;
 @Transactional(readOnly = true)
 public class StockReservationService {
 
+    private static final Logger log = LoggerFactory.getLogger(StockReservationService.class);
+
     private final ProductRepository productRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final ShelfRepository shelfRepository;
@@ -44,6 +54,7 @@ public class StockReservationService {
     private final PickingStrategy pickingStrategy;
     private final WmsProperties wmsProperties;
     private final Clock clock;
+    private final TransactionTemplate requiresNewTransactionTemplate;
 
     public StockReservationService(
             ProductRepository productRepository,
@@ -52,7 +63,8 @@ public class StockReservationService {
             StockReservationRepository stockReservationRepository,
             PickingStrategy pickingStrategy,
             WmsProperties wmsProperties,
-            Clock clock
+            Clock clock,
+            PlatformTransactionManager transactionManager
     ) {
         this.productRepository = Objects.requireNonNull(productRepository, "productRepository must not be null");
         this.inventoryItemRepository = Objects.requireNonNull(
@@ -67,6 +79,9 @@ public class StockReservationService {
         this.pickingStrategy = Objects.requireNonNull(pickingStrategy, "pickingStrategy must not be null");
         this.wmsProperties = Objects.requireNonNull(wmsProperties, "wmsProperties must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        Objects.requireNonNull(transactionManager, "transactionManager must not be null");
+        this.requiresNewTransactionTemplate = new TransactionTemplate(transactionManager);
+        this.requiresNewTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     public int availableQuantity(InventoryItemEntity item) {
@@ -91,7 +106,11 @@ public class StockReservationService {
                 .filter(ProductEntity::isActive)
                 .orElseThrow(() -> ResourceNotFoundException.of("Product", command.productId()));
 
-        List<InventoryItemEntity> eligibleItems = findEligibleItems(product.getId(), command.warehouseId());
+        List<InventoryItemEntity> eligibleItems = findEligibleItems(
+                product.getId(),
+                command.warehouseId(),
+                command.lotId()
+        );
         Map<Long, InventoryItemEntity> itemsById = new LinkedHashMap<>();
         List<StockLot> stockLots = new ArrayList<>(eligibleItems.size());
 
@@ -239,23 +258,50 @@ public class StockReservationService {
         return stockReservationRepository.saveAndFlush(reservation);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public int expireOverdueReservations() {
         Instant now = Instant.now(clock);
-        List<StockReservationEntity> expired = stockReservationRepository.findByStatusAndExpiresAtBefore(
-                ReservationStatus.ACTIVE,
-                now
-        );
-        for (StockReservationEntity reservation : expired) {
-            InventoryItemEntity item = reservation.getInventoryItem();
-            item.setReservedQuantity(Math.max(0, item.getReservedQuantity() - reservation.getQuantity()));
-            inventoryItemRepository.saveAndFlush(item);
-
-            reservation.setStatus(ReservationStatus.EXPIRED);
-            reservation.setClosedAt(now);
-            stockReservationRepository.saveAndFlush(reservation);
+        List<Long> overdueIds = stockReservationRepository
+                .findByStatusAndExpiresAtBefore(ReservationStatus.ACTIVE, now)
+                .stream()
+                .map(StockReservationEntity::getId)
+                .toList();
+        int expiredCount = 0;
+        for (Long reservationId : overdueIds) {
+            try {
+                Boolean expiredOne = requiresNewTransactionTemplate.execute(
+                        status -> expireSingleReservation(reservationId, now)
+                );
+                if (Boolean.TRUE.equals(expiredOne)) {
+                    expiredCount++;
+                }
+            } catch (OptimisticLockingFailureException | OptimisticLockException ex) {
+                log.warn(
+                        "Skipping overdue reservation {} due to concurrent update: {}",
+                        reservationId,
+                        ex.getMessage()
+                );
+            }
         }
-        return expired.size();
+        return expiredCount;
+    }
+
+    private boolean expireSingleReservation(Long reservationId, Instant now) {
+        StockReservationEntity reservation = stockReservationRepository.findById(reservationId).orElse(null);
+        if (reservation == null
+                || reservation.getStatus() != ReservationStatus.ACTIVE
+                || reservation.getExpiresAt() == null
+                || !reservation.getExpiresAt().isBefore(now)) {
+            return false;
+        }
+        InventoryItemEntity item = reservation.getInventoryItem();
+        item.setReservedQuantity(Math.max(0, item.getReservedQuantity() - reservation.getQuantity()));
+        inventoryItemRepository.saveAndFlush(item);
+
+        reservation.setStatus(ReservationStatus.EXPIRED);
+        reservation.setClosedAt(now);
+        stockReservationRepository.saveAndFlush(reservation);
+        return true;
     }
 
     public Instant calculateExpiry(Instant createdAt) {
@@ -278,11 +324,16 @@ public class StockReservationService {
     }
 
     private List<InventoryItemEntity> findEligibleItems(Long productId, Long warehouseId) {
+        return findEligibleItems(productId, warehouseId, null);
+    }
+
+    private List<InventoryItemEntity> findEligibleItems(Long productId, Long warehouseId, Long lotId) {
         return inventoryItemRepository.findByLotProductId(productId).stream()
                 .filter(item -> availableQuantity(item) > 0)
                 .filter(item -> isShelfActive(item.getShelf()))
                 .filter(item -> warehouseId == null
                         || item.getShelf().getZone().getWarehouse().getId().equals(warehouseId))
+                .filter(item -> lotId == null || item.getLot().getId().equals(lotId))
                 .toList();
     }
 
