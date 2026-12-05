@@ -1,77 +1,37 @@
 package hu.unideb.inf.javafx.service;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
+import hu.unideb.inf.core.dto.InboundRequest;
+import hu.unideb.inf.core.dto.InboundResponse;
+import hu.unideb.inf.core.dto.LoginResponse;
+import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
+import hu.unideb.inf.core.dto.TaskCompleteRequest;
+import hu.unideb.inf.core.dto.TaskResponse;
+import hu.unideb.inf.core.dto.TransferRequest;
+
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 public interface WmsTerminalApi {
 
-    // --- Kliensoldali DTO rekordok (FX3–FX6 képernyőkhöz) ---
+    CompletableFuture<LoginResponse> login(String username, String password);
 
-    record LoginResult(String jwtToken, String username, String role) {}
+    CompletableFuture<ProductResponse> findProductByBarcode(String barcode);
 
-    record ShelfSuggestion(
-            long shelfId,
-            String shelfCode,
-            String zoneType,
-            BigDecimal remainingWeightKg,
-            BigDecimal remainingVolumeM3
-    ) {}
+    CompletableFuture<ShelfResponse> findShelfByCode(String shelfCode);
 
-    record InboundRequest(
-            String productBarcode,
-            long shelfId,
-            int tierLevel,
-            String batchNumber,
-            int quantity,
-            LocalDate expirationDate
-    ) {}
+    CompletableFuture<List<InboundResponse>> fetchInventoryByShelf(long shelfId);
 
-    record InboundResult(
-            long inventoryItemId,
-            String shelfCode,
-            int quantity,
-            BigDecimal currentShelfWeightKg,
-            BigDecimal currentShelfVolumeM3,
-            String status
-    ) {}
+    CompletableFuture<List<ShelfSuggestionResponse>> suggestShelves(long productId, int quantity);
 
-    record TerminalTask(
-            long id,
-            String taskType,
-            String status,
-            int priority,
-            String productName,
-            String lotNumber,
-            String sourceShelfCode,
-            int sourceTierLevel,
-            String targetShelfCode,
-            int targetTierLevel,
-            int quantity
-    ) {}
+    CompletableFuture<InboundResponse> submitInbound(InboundRequest request);
 
-    record TransferRequest(
-            String sourceShelfCode,
-            int sourceTierLevel,
-            String targetShelfCode,
-            int targetTierLevel,
-            int quantity
-    ) {}
+    CompletableFuture<List<TaskResponse>> fetchMyTasks();
 
-    // --- Aszinkron API műveletek ---
+    CompletableFuture<TaskResponse> acceptTask(long taskId);
 
-    CompletableFuture<LoginResult> login(String username, String password);
+    CompletableFuture<TaskResponse> completeTask(long taskId, TaskCompleteRequest request);
 
-    CompletableFuture<List<ShelfSuggestion>> suggestShelves(String productBarcode, int quantity);
-
-    CompletableFuture<InboundResult> submitInbound(InboundRequest request);
-
-    CompletableFuture<List<TerminalTask>> fetchMyTasks();
-
-    CompletableFuture<TerminalTask> acceptTask(long taskId);
-
-    CompletableFuture<TerminalTask> completeTask(long taskId);
-
-    CompletableFuture<Void> submitTransfer(TransferRequest request);
+    CompletableFuture<InboundResponse> submitTransfer(TransferRequest request);
 }
