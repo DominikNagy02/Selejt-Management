@@ -2,6 +2,7 @@ package hu.unideb.inf.backend.service.masterdata;
 
 import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.repository.ProductRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
 import hu.unideb.inf.core.enums.ZoneType;
@@ -35,11 +36,14 @@ class ProductServiceTest {
     @Mock
     private ProductRepository productRepository;
 
+    @Mock
+    private AuditService auditService;
+
     private ProductService productService;
 
     @BeforeEach
     void setUp() {
-        productService = new ProductService(productRepository);
+        productService = new ProductService(productRepository, auditService);
     }
 
     @Test

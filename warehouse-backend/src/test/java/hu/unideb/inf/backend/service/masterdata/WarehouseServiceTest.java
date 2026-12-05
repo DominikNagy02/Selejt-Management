@@ -2,6 +2,7 @@ package hu.unideb.inf.backend.service.masterdata;
 
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.WarehouseRequest;
 import hu.unideb.inf.core.dto.WarehouseResponse;
@@ -34,11 +35,14 @@ class WarehouseServiceTest {
     @Mock
     private WarehouseRepository warehouseRepository;
 
+    @Mock
+    private AuditService auditService;
+
     private WarehouseService warehouseService;
 
     @BeforeEach
     void setUp() {
-        warehouseService = new WarehouseService(warehouseRepository);
+        warehouseService = new WarehouseService(warehouseRepository, auditService);
     }
 
     @Test

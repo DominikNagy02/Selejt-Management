@@ -6,6 +6,7 @@ import hu.unideb.inf.core.exception.InvalidTaskStateException;
 import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
@@ -42,6 +43,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -151,6 +153,11 @@ class GlobalExceptionHandlerTest {
                 ))
                 .andExpect(jsonPath("$.instance").value("/api/v1/test/optimistic-lock"))
                 .andExpect(jsonPath("$.timestamp").value("2026-10-20T14:30:00Z"));
+
+        mockMvc.perform(post("/api/v1/test/jpa-optimistic-lock"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/optimistic-lock-conflict"))
+                .andExpect(jsonPath("$.status").value(409));
     }
 
     @Test
@@ -212,6 +219,30 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"))
                 .andExpect(jsonPath("$.detail").value("Érvénytelen paraméterérték: quantity"));
+    }
+
+    @Test
+    void mapsMissingRouteTo404ProblemDetail() throws Exception {
+        mockMvc.perform(get("/admin/non-existent-page"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/not-found"))
+                .andExpect(jsonPath("$.title").value("Not Found"))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("A kért végpont vagy oldal nem található: /admin/non-existent-page"))
+                .andExpect(jsonPath("$.instance").value("/admin/non-existent-page"))
+                .andExpect(jsonPath("$.timestamp").value("2026-10-20T14:30:00Z"));
+    }
+
+    @Test
+    void mapsUnsupportedHttpMethodTo405ProblemDetail() throws Exception {
+        mockMvc.perform(delete("/api/v1/unexpected-error"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/method-not-allowed"))
+                .andExpect(jsonPath("$.title").value("Method Not Allowed"))
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.detail").value("A HTTP metódus nem támogatott ezen a végponton: DELETE"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/unexpected-error"))
+                .andExpect(jsonPath("$.timestamp").value("2026-10-20T14:30:00Z"));
     }
 
     @Test
@@ -285,6 +316,11 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/api/v1/test/optimistic-lock")
         public void optimisticLock() {
             throw new ObjectOptimisticLockingFailureException("InventoryItem", 1L);
+        }
+
+        @PostMapping("/api/v1/test/jpa-optimistic-lock")
+        public void jpaOptimisticLock() {
+            throw new OptimisticLockException("Row was updated or deleted by another transaction");
         }
 
         @PostMapping("/api/v1/inventory/validate")

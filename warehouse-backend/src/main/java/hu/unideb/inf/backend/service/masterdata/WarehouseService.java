@@ -2,6 +2,7 @@ package hu.unideb.inf.backend.service.masterdata;
 
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.WarehouseRequest;
 import hu.unideb.inf.core.dto.WarehouseResponse;
@@ -21,12 +22,14 @@ public class WarehouseService {
     private static final String RESOURCE_TYPE = "Warehouse";
 
     private final WarehouseRepository warehouseRepository;
+    private final AuditService auditService;
 
-    public WarehouseService(WarehouseRepository warehouseRepository) {
+    public WarehouseService(WarehouseRepository warehouseRepository, AuditService auditService) {
         this.warehouseRepository = Objects.requireNonNull(
                 warehouseRepository,
                 "warehouseRepository must not be null"
         );
+        this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
     }
 
     public PageResponse<WarehouseResponse> findAll(Boolean activeOnly, Pageable pageable) {
@@ -62,7 +65,9 @@ public class WarehouseService {
                 normalizeOptionalText(request.address()),
                 active
         );
-        return toResponse(warehouseRepository.save(entity));
+        WarehouseEntity saved = warehouseRepository.save(entity);
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "CREATED", "code=" + saved.getCode(), null);
+        return toResponse(saved);
     }
 
     @Transactional
@@ -80,14 +85,18 @@ public class WarehouseService {
         if (request.active() != null) {
             entity.setActive(request.active());
         }
-        return toResponse(warehouseRepository.save(entity));
+        WarehouseEntity saved = warehouseRepository.save(entity);
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "UPDATED", "code=" + saved.getCode(), null);
+        return toResponse(saved);
     }
 
     @Transactional
     public WarehouseResponse deactivate(Long id) {
         WarehouseEntity entity = getEntityOrThrow(id);
         entity.setActive(false);
-        return toResponse(warehouseRepository.save(entity));
+        WarehouseEntity saved = warehouseRepository.save(entity);
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), null);
+        return toResponse(saved);
     }
 
     private WarehouseEntity getEntityOrThrow(Long id) {
