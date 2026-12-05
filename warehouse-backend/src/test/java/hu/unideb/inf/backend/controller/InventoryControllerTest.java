@@ -69,7 +69,7 @@ class InventoryControllerTest {
 
         when(inventoryService.findAll(eq(45L), eq(102L), eq(1L), eq(InventoryStatus.STORED), any(Pageable.class)))
                 .thenReturn(page);
-        when(inventoryService.receive(any(InboundRequest.class)))
+        when(inventoryService.receive(any(InboundRequest.class), eq(1L)))
                 .thenReturn(item)
                 .thenThrow(new ZoneMismatchException("SKU-102", ZoneType.CHILLED, "S-04-12", ZoneType.NORMAL))
                 .thenThrow(new ShelfCapacityExceededException("S-04-12", new BigDecimal("500"), new BigDecimal("540"), "kg"))
@@ -153,12 +153,12 @@ class InventoryControllerTest {
                 InventoryStatus.STORED, NOW
         );
 
-        when(inventoryService.transfer(any(TransferRequest.class)))
+        when(inventoryService.transfer(any(TransferRequest.class), eq(1L)))
                 .thenReturn(moved)
                 .thenThrow(InvalidTransferException.sameLocation("S-04-12", 0))
                 .thenThrow(new InsufficientStockException("SKU-102", 80, 30))
                 .thenThrow(new ShelfCapacityExceededException("S-04-13", new BigDecimal("500"), new BigDecimal("540"), "kg"));
-        when(inventoryService.scrap(any(ScrapRequest.class)))
+        when(inventoryService.scrap(any(ScrapRequest.class), eq(1L)))
                 .thenReturn(scrapped)
                 .thenThrow(new ReservationConflictException(884L, 10, 4));
 
