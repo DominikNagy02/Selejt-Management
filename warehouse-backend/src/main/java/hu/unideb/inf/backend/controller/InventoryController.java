@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -58,18 +59,27 @@ public class InventoryController {
 
     @PostMapping("/inbound")
     @ResponseStatus(HttpStatus.CREATED)
-    public InboundResponse receive(@Valid @RequestBody InboundRequest request) {
-        return inventoryService.receive(request);
+    public InboundResponse receive(
+            @Valid @RequestBody InboundRequest request,
+            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
+    ) {
+        return inventoryService.receive(request, userId);
     }
 
     @PostMapping("/transfer")
-    public InboundResponse transfer(@Valid @RequestBody TransferRequest request) {
-        return inventoryService.transfer(request);
+    public InboundResponse transfer(
+            @Valid @RequestBody TransferRequest request,
+            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
+    ) {
+        return inventoryService.transfer(request, userId);
     }
 
     @PostMapping("/scrap")
-    public InboundResponse scrap(@Valid @RequestBody ScrapRequest request) {
-        return inventoryService.scrap(request);
+    public InboundResponse scrap(
+            @Valid @RequestBody ScrapRequest request,
+            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
+    ) {
+        return inventoryService.scrap(request, userId);
     }
 
     @GetMapping("/suggest-shelf")

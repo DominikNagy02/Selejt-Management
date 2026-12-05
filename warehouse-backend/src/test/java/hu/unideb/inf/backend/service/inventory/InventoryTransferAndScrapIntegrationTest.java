@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
@@ -63,6 +64,9 @@ class InventoryTransferAndScrapIntegrationTest {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private ZoneEntity normalZone;
     private ShelfEntity sourceShelf;
     private ShelfEntity targetShelf;
@@ -73,6 +77,10 @@ class InventoryTransferAndScrapIntegrationTest {
     @BeforeEach
     void setUp() {
         cleanUp();
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password_hash, full_name, role, active, version, created_at, updated_at) "
+                        + "VALUES ('tr_user', 'hash', 'Transfer Worker', 'WORKER', true, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        );
         WarehouseEntity warehouse = warehouseRepository.save(
                 new WarehouseEntity("WH-TR-01", "Debrecen", "Kassai út 26.", true)
         );
@@ -110,12 +118,15 @@ class InventoryTransferAndScrapIntegrationTest {
     }
 
     private void cleanUp() {
+        jdbcTemplate.update("DELETE FROM stock_movements");
+        jdbcTemplate.update("DELETE FROM audit_events");
         inventoryItemRepository.deleteAll();
         lotRepository.deleteAll();
         shelfRepository.deleteAll();
         zoneRepository.deleteAll();
         warehouseRepository.deleteAll();
         productRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM users WHERE username = 'tr_user'");
     }
 
     @Test

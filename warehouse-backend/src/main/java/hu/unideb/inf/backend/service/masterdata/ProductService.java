@@ -2,6 +2,7 @@ package hu.unideb.inf.backend.service.masterdata;
 
 import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.repository.ProductRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
@@ -23,12 +24,14 @@ public class ProductService {
     private static final String RESOURCE_TYPE = "Product";
 
     private final ProductRepository productRepository;
+    private final AuditService auditService;
 
-    public ProductService(ProductRepository productRepository) {
+    public ProductService(ProductRepository productRepository, AuditService auditService) {
         this.productRepository = Objects.requireNonNull(
                 productRepository,
                 "productRepository must not be null"
         );
+        this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
     }
 
     public PageResponse<ProductResponse> findAll(
@@ -106,7 +109,9 @@ public class ProductService {
                 request.minStockLevel(),
                 active
         );
-        return toResponse(productRepository.save(entity));
+        ProductEntity saved = productRepository.save(entity);
+        auditService.recordEvent("PRODUCT", saved.getId(), "CREATED", "sku=" + saved.getSku(), null);
+        return toResponse(saved);
     }
 
     @Transactional
@@ -135,14 +140,18 @@ public class ProductService {
         if (request.active() != null) {
             entity.setActive(request.active());
         }
-        return toResponse(productRepository.save(entity));
+        ProductEntity saved = productRepository.save(entity);
+        auditService.recordEvent("PRODUCT", saved.getId(), "UPDATED", "sku=" + saved.getSku(), null);
+        return toResponse(saved);
     }
 
     @Transactional
     public ProductResponse deactivate(Long id) {
         ProductEntity entity = getProductOrThrow(id);
         entity.setActive(false);
-        return toResponse(productRepository.save(entity));
+        ProductEntity saved = productRepository.save(entity);
+        auditService.recordEvent("PRODUCT", saved.getId(), "DEACTIVATED", "sku=" + saved.getSku(), null);
+        return toResponse(saved);
     }
 
     private ProductEntity getProductOrThrow(Long id) {

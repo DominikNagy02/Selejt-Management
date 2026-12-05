@@ -4,6 +4,7 @@ import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
@@ -26,10 +27,12 @@ public class ZoneService {
 
     private final ZoneRepository zoneRepository;
     private final WarehouseRepository warehouseRepository;
+    private final AuditService auditService;
 
     public ZoneService(
             ZoneRepository zoneRepository,
-            WarehouseRepository warehouseRepository
+            WarehouseRepository warehouseRepository,
+            AuditService auditService
     ) {
         this.zoneRepository = Objects.requireNonNull(
                 zoneRepository,
@@ -39,6 +42,7 @@ public class ZoneService {
                 warehouseRepository,
                 "warehouseRepository must not be null"
         );
+        this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
     }
 
     public PageResponse<ZoneResponse> findAll(
@@ -92,7 +96,9 @@ public class ZoneService {
                 request.zoneType(),
                 active
         );
-        return toResponse(zoneRepository.save(entity));
+        ZoneEntity saved = zoneRepository.save(entity);
+        auditService.recordEvent("ZONE", saved.getId(), "CREATED", "code=" + saved.getCode(), null);
+        return toResponse(saved);
     }
 
     @Transactional
@@ -115,14 +121,18 @@ public class ZoneService {
         if (request.active() != null) {
             entity.setActive(request.active());
         }
-        return toResponse(zoneRepository.save(entity));
+        ZoneEntity saved = zoneRepository.save(entity);
+        auditService.recordEvent("ZONE", saved.getId(), "UPDATED", "code=" + saved.getCode(), null);
+        return toResponse(saved);
     }
 
     @Transactional
     public ZoneResponse deactivate(Long id) {
         ZoneEntity entity = getZoneOrThrow(id);
         entity.setActive(false);
-        return toResponse(zoneRepository.save(entity));
+        ZoneEntity saved = zoneRepository.save(entity);
+        auditService.recordEvent("ZONE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), null);
+        return toResponse(saved);
     }
 
     private ZoneEntity getZoneOrThrow(Long id) {

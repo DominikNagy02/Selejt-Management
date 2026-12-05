@@ -5,6 +5,7 @@ import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
 import hu.unideb.inf.core.enums.StorageType;
@@ -42,11 +43,14 @@ class ShelfServiceTest {
     @Mock
     private ZoneRepository zoneRepository;
 
+    @Mock
+    private AuditService auditService;
+
     private ShelfService shelfService;
 
     @BeforeEach
     void setUp() {
-        shelfService = new ShelfService(shelfRepository, zoneRepository);
+        shelfService = new ShelfService(shelfRepository, zoneRepository, auditService);
     }
 
     @Test

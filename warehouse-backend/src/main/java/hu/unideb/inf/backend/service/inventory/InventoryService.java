@@ -4,9 +4,12 @@ import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
 import hu.unideb.inf.backend.model.entity.LotEntity;
 import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.ShelfEntity;
+import hu.unideb.inf.backend.model.entity.TaskEntity;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.LotRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
+import hu.unideb.inf.backend.service.audit.StockMovementCommand;
 import hu.unideb.inf.backend.service.masterdata.PageMapper;
 import hu.unideb.inf.core.dto.InboundRequest;
 import hu.unideb.inf.core.dto.InboundResponse;
@@ -37,6 +40,7 @@ public class InventoryService {
     private final LotRepository lotRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final ShelfRepository shelfRepository;
+    private final AuditService auditService;
     private final Clock clock;
 
     public InventoryService(
@@ -45,6 +49,7 @@ public class InventoryService {
             LotRepository lotRepository,
             InventoryItemRepository inventoryItemRepository,
             ShelfRepository shelfRepository,
+            AuditService auditService,
             Clock clock
     ) {
         this.inboundValidator = Objects.requireNonNull(
@@ -67,6 +72,7 @@ public class InventoryService {
                 shelfRepository,
                 "shelfRepository must not be null"
         );
+        this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -107,6 +113,11 @@ public class InventoryService {
 
     @Transactional
     public InboundResponse receive(InboundRequest request) {
+        return receive(request, null);
+    }
+
+    @Transactional
+    public InboundResponse receive(InboundRequest request, Long performedBy) {
         InboundValidationContext context = inboundValidator.validate(request);
         Instant now = Instant.now(clock);
 
@@ -120,6 +131,15 @@ public class InventoryService {
         shelf.setCurrentWeightKg(context.capacityResult().newWeight());
         shelf.setCurrentVolumeM3(context.capacityResult().newVolume());
         ShelfEntity savedShelf = shelfRepository.save(shelf);
+
+        auditService.recordMovement(StockMovementCommand.inbound(
+                lot,
+                savedItem,
+                savedShelf,
+                savedItem.getTierLevel(),
+                request.quantity(),
+                performedBy
+        ));
 
         return new InboundResponse(
                 savedItem.getId(),
@@ -141,6 +161,16 @@ public class InventoryService {
 
     @Transactional
     public InboundResponse transfer(TransferRequest request) {
+        return transfer(request, null, null);
+    }
+
+    @Transactional
+    public InboundResponse transfer(TransferRequest request, Long performedBy) {
+        return transfer(request, performedBy, null);
+    }
+
+    @Transactional
+    public InboundResponse transfer(TransferRequest request, Long performedBy, TaskEntity task) {
         TransferValidationContext context = transferValidator.validate(request);
 
         InventoryItemEntity sourceItem = context.sourceItem();
@@ -176,6 +206,19 @@ public class InventoryService {
             updatedTargetShelf = shelfRepository.save(targetShelf);
         }
 
+        auditService.recordMovement(StockMovementCommand.transfer(
+                lot,
+                savedTarget,
+                sourceShelf,
+                sourceItem.getTierLevel(),
+                updatedTargetShelf,
+                savedTarget.getTierLevel(),
+                quantity,
+                request.reason(),
+                task,
+                performedBy
+        ));
+
         return new InboundResponse(
                 savedTarget.getId(),
                 product.getId(),
@@ -196,6 +239,16 @@ public class InventoryService {
 
     @Transactional
     public InboundResponse scrap(ScrapRequest request) {
+        return scrap(request, null, null);
+    }
+
+    @Transactional
+    public InboundResponse scrap(ScrapRequest request, Long performedBy) {
+        return scrap(request, performedBy, null);
+    }
+
+    @Transactional
+    public InboundResponse scrap(ScrapRequest request, Long performedBy, TaskEntity task) {
         Objects.requireNonNull(request, "request must not be null");
         Instant now = Instant.now(clock);
 
@@ -226,6 +279,17 @@ public class InventoryService {
 
         subtractShelfLoad(shelf, product, request.quantity());
         ShelfEntity savedShelf = shelfRepository.save(shelf);
+
+        auditService.recordMovement(StockMovementCommand.scrap(
+                lot,
+                savedItem,
+                savedShelf,
+                savedItem.getTierLevel(),
+                request.quantity(),
+                request.reason(),
+                task,
+                performedBy
+        ));
 
         return new InboundResponse(
                 savedItem.getId(),

@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
@@ -69,6 +70,9 @@ class InventoryInboundIntegrationTest {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private WarehouseEntity warehouse;
     private ZoneEntity normalZone;
     private ZoneEntity chilledZone;
@@ -80,6 +84,10 @@ class InventoryInboundIntegrationTest {
     @BeforeEach
     void setUp() {
         cleanUp();
+        jdbcTemplate.update(
+                "INSERT INTO users (username, password_hash, full_name, role, active, version, created_at, updated_at) "
+                        + "VALUES ('inb_user', 'hash', 'Inbound Worker', 'WORKER', true, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+        );
         warehouse = warehouseRepository.save(new WarehouseEntity("WH-INB-01", "Debrecen", "Kassai út 26.", true));
         normalZone = zoneRepository.save(new ZoneEntity(warehouse, "Z-NORM", "Normál", ZoneType.NORMAL, true));
         chilledZone = zoneRepository.save(new ZoneEntity(warehouse, "Z-CHILL", "Hűtött", ZoneType.CHILLED, true));
@@ -107,12 +115,15 @@ class InventoryInboundIntegrationTest {
     }
 
     private void cleanUp() {
+        jdbcTemplate.update("DELETE FROM stock_movements");
+        jdbcTemplate.update("DELETE FROM audit_events");
         inventoryItemRepository.deleteAll();
         lotRepository.deleteAll();
         shelfRepository.deleteAll();
         zoneRepository.deleteAll();
         warehouseRepository.deleteAll();
         productRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM users WHERE username = 'inb_user'");
     }
 
     @Test
