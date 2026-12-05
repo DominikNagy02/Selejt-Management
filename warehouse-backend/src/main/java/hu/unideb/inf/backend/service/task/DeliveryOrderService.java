@@ -154,6 +154,11 @@ public class DeliveryOrderService {
 
     @Transactional
     public DeliveryOrderResponse cancel(Long id, String reason) {
+        return cancel(id, reason, null);
+    }
+
+    @Transactional
+    public DeliveryOrderResponse cancel(Long id, String reason, Long performedBy) {
         DeliveryOrderEntity order = getOrderOrThrow(id);
         if (order.getStatus() == DeliveryOrderStatus.SHIPPED || order.getStatus() == DeliveryOrderStatus.CANCELLED) {
             throw new IllegalArgumentException(
@@ -188,7 +193,7 @@ public class DeliveryOrderService {
 
         order.setStatus(DeliveryOrderStatus.CANCELLED);
         DeliveryOrderEntity saved = deliveryOrderRepository.saveAndFlush(order);
-        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CANCELLED", reason, null);
+        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CANCELLED", reason, performedBy);
         return toResponse(saved);
     }
 

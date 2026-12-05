@@ -39,6 +39,7 @@ import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
 import hu.unideb.inf.core.exception.ForbiddenOperationException;
+import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ZoneMismatchException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
@@ -357,6 +358,13 @@ public class TaskService {
             for (StockReservationEntity reservation : otherActiveReservations) {
                 reservation.setInventoryItem(targetItem);
                 stockReservationRepository.saveAndFlush(reservation);
+                TaskLineEntity reboundLine = reservation.getTaskLine();
+                if (reboundLine != null) {
+                    reboundLine.setSourceItem(targetItem);
+                    reboundLine.setSourceShelf(targetItem.getShelf());
+                    reboundLine.setSourceTierLevel(targetItem.getTierLevel());
+                    taskLineRepository.saveAndFlush(reboundLine);
+                }
             }
         }
 
@@ -397,8 +405,16 @@ public class TaskService {
         if (request.deliveryOrderId() == null) {
             return null;
         }
-        return deliveryOrderRepository.findById(request.deliveryOrderId())
+        DeliveryOrderEntity order = deliveryOrderRepository.findById(request.deliveryOrderId())
                 .orElseThrow(() -> ResourceNotFoundException.of("DeliveryOrder", request.deliveryOrderId()));
+        if (request.taskType() == TaskType.PICKING
+                && order.getStatus() != DeliveryOrderStatus.OPEN
+                && order.getStatus() != DeliveryOrderStatus.IN_PICKING) {
+            throw new IllegalArgumentException(
+                    "A(z) " + order.getStatus() + " státuszú kiszállítási megbízáshoz nem hozható létre kigyűjtési feladat."
+            );
+        }
+        return order;
     }
 
     private void createPickingLines(
@@ -473,14 +489,7 @@ public class TaskService {
                         0
                 ));
                 task.getLines().add(savedLine);
-                stockReservationService.reserveItem(
-                        sourceItem,
-                        lineReq.quantity(),
-                        ReservationType.TRANSFER,
-                        createdBy,
-                        savedLine,
-                        null
-                );
+                reserveForTransferLine(sourceItem, lineReq.quantity(), createdBy, savedLine);
             } else {
                 List<StockReservationEntity> reservations = stockReservationService.reserve(
                         ReservationCommand.forTransfer(product.getId(), lineReq.quantity(), createdBy, null, null)
@@ -506,6 +515,50 @@ public class TaskService {
                 }
             }
         }
+    }
+
+    private void reserveForTransferLine(
+            InventoryItemEntity sourceItem,
+            int requestedQuantity,
+            Long createdBy,
+            TaskLineEntity savedLine
+    ) {
+        if (requestedQuantity == sourceItem.getQuantity() && sourceItem.getReservedQuantity() > 0) {
+            List<StockReservationEntity> active = stockReservationRepository.findByInventoryItemIdAndStatus(
+                    sourceItem.getId(),
+                    ReservationStatus.ACTIVE
+            );
+            boolean allPicking = active.stream()
+                    .allMatch(res -> res.getReservationType() == ReservationType.PICKING);
+            if (!allPicking) {
+                throw new ReservationConflictException(
+                        sourceItem.getId(),
+                        requestedQuantity,
+                        stockReservationService.availableQuantity(sourceItem)
+                );
+            }
+            int available = stockReservationService.availableQuantity(sourceItem);
+            if (available > 0) {
+                stockReservationService.reserveItem(
+                        sourceItem,
+                        available,
+                        ReservationType.TRANSFER,
+                        createdBy,
+                        savedLine,
+                        null
+                );
+            }
+            return;
+        }
+
+        stockReservationService.reserveItem(
+                sourceItem,
+                requestedQuantity,
+                ReservationType.TRANSFER,
+                createdBy,
+                savedLine,
+                null
+        );
     }
 
     private void createPutawayLines(TaskEntity task, ProductEntity product, TaskCreateRequest request) {

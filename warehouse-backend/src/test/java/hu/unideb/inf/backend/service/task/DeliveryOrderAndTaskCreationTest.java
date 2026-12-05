@@ -14,7 +14,6 @@ import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
 import hu.unideb.inf.backend.service.inventory.InventoryService;
-import hu.unideb.inf.backend.service.reservation.ReservationCommand;
 import hu.unideb.inf.backend.service.reservation.StockReservationService;
 import hu.unideb.inf.core.dto.DeliveryOrderCreateRequest;
 import hu.unideb.inf.core.dto.DeliveryOrderItemRequest;
@@ -312,23 +311,40 @@ class DeliveryOrderAndTaskCreationTest {
         assertEquals(DeliveryOrderStatus.PICKED, deliveryOrderService.findById(order.id()).status());
         assertEquals(6, inventoryItemRepository.findById(stock.inventoryItemId()).orElseThrow().getQuantity());
         assertThrows(InvalidTaskStateException.class, () -> taskService.accept(picking.id(), workerId));
+        // Picking task cannot be created for already PICKED delivery order
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                1, order.id(), workerId, null, null
+        ), dispatcherId));
 
-        // Transfer task moving full remaining item (6 units) with an active external picking reservation (2 units) -> rebinds!
-        var externalRes = stockReservationService.reserve(
-                ReservationCommand.forPicking(product.getId(), 2, dispatcherId, null, null, null)
-        ).get(0);
+        // Active picking task (2 units on S-F9-01 tier 0) + partial transfer (4 units) cancelled -> leaves 2 reserved
+        DeliveryOrderResponse reboundOrder = deliveryOrderService.create(new DeliveryOrderCreateRequest(
+                "DO-2026-REBIND", "Delta Kft.", LocalDate.of(2026, 12, 26),
+                List.of(new DeliveryOrderItemRequest(product.getId(), null, 2))
+        ), dispatcherId);
+        TaskResponse pickingToRebind = taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                2, reboundOrder.id(), workerId, "Átkötendő", null
+        ), dispatcherId);
+        assertEquals("S-F9-01", pickingToRebind.fromShelfCode());
+        assertEquals(0, pickingToRebind.fromTierLevel());
+
         TaskResponse transfer = taskService.create(new TaskCreateRequest(
                 TaskType.TRANSFER, 2, product.getId(), stock.inventoryItemId(),
                 sourceShelf.getId(), 0, targetShelf.getId(), 1, 4, null, workerId, null, null
         ), dispatcherId);
-        // Cancel by worker while IN_PROGRESS releases reservation
+        // Another full-item transfer while a TRANSFER reservation exists must fail with 409
+        assertThrows(ReservationConflictException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), stock.inventoryItemId(),
+                sourceShelf.getId(), 0, targetShelf.getId(), 2, 6, null, workerId, null, null
+        ), dispatcherId));
+        // Cancel by worker while IN_PROGRESS releases transfer reservation
         taskService.accept(transfer.id(), workerId);
         TaskResponse cancelledTransfer = taskService.cancel(transfer.id(), "Targoncahiba", workerId, Role.WORKER);
         assertEquals(TaskStatus.CANCELLED, cancelledTransfer.status());
         assertEquals(2, inventoryItemRepository.findById(stock.inventoryItemId()).orElseThrow().getReservedQuantity());
 
-        // Now create a full-item transfer (after releasing external reservation or keeping it during full move)
-        stockReservationService.release(externalRes.getId());
+        // Full-item transfer (all 6 units) rebinds active PICKING reservation AND its task_line source shelf/tier!
         TaskResponse fullTransfer = taskService.create(new TaskCreateRequest(
                 TaskType.TRANSFER, 2, product.getId(), stock.inventoryItemId(),
                 sourceShelf.getId(), 0, targetShelf.getId(), 1, 6, null, null, null, null
@@ -340,17 +356,33 @@ class DeliveryOrderAndTaskCreationTest {
         assertEquals(TaskStatus.COMPLETED, movedDone.status());
         assertEquals(0, inventoryItemRepository.findById(stock.inventoryItemId()).orElseThrow().getQuantity());
 
-        // Scrap and Putaway task completion
         Long movedItemId = inventoryItemRepository.findByShelfId(targetShelf.getId()).get(0).getId();
+        assertEquals(6, inventoryItemRepository.findById(movedItemId).orElseThrow().getQuantity());
+        assertEquals(2, inventoryItemRepository.findById(movedItemId).orElseThrow().getReservedQuantity());
+
+        TaskResponse reboundPicking = taskService.findById(pickingToRebind.id());
+        assertEquals("S-F9-02", reboundPicking.fromShelfCode());
+        assertEquals(1, reboundPicking.fromTierLevel());
+        assertEquals(movedItemId, reboundPicking.inventoryId());
+
+        // Completing the rebound picking task now succeeds on the NEW shelf (S-F9-02)
+        taskService.accept(pickingToRebind.id(), workerId);
+        assertEquals(TaskStatus.COMPLETED, taskService.complete(
+                pickingToRebind.id(), new TaskCompleteRequest("S-F9-02", 2, "Átkötött polcról"), workerId, Role.WORKER
+        ).status());
+        assertEquals(4, inventoryItemRepository.findById(movedItemId).orElseThrow().getQuantity());
+        assertEquals(0, inventoryItemRepository.findById(movedItemId).orElseThrow().getReservedQuantity());
+
+        // Scrap and Putaway task completion
         TaskResponse scrap = taskService.create(new TaskCreateRequest(
                 TaskType.SCRAP, 3, product.getId(), movedItemId,
-                targetShelf.getId(), 1, null, null, 2, null, workerId, null, null
+                targetShelf.getId(), 1, null, null, 1, null, workerId, null, null
         ), dispatcherId);
         taskService.accept(scrap.id(), workerId);
         assertEquals(TaskStatus.COMPLETED, taskService.complete(
-                scrap.id(), new TaskCompleteRequest("S-F9-02", 2, "Sérült"), workerId, Role.WORKER
+                scrap.id(), new TaskCompleteRequest("S-F9-02", 1, "Sérült"), workerId, Role.WORKER
         ).status());
-        assertEquals(4, inventoryItemRepository.findById(movedItemId).orElseThrow().getQuantity());
+        assertEquals(3, inventoryItemRepository.findById(movedItemId).orElseThrow().getQuantity());
 
         TaskResponse putaway = taskService.create(new TaskCreateRequest(
                 TaskType.PUTAWAY, 3, product.getId(), movedItemId,
@@ -372,11 +404,16 @@ class DeliveryOrderAndTaskCreationTest {
         ), dispatcherId);
         assertEquals(3, inventoryItemRepository.findById(movedItemId).orElseThrow().getReservedQuantity());
 
-        DeliveryOrderResponse cancelledOrder = deliveryOrderService.cancel(orderToCancel.id(), "Vevő lemondta");
+        DeliveryOrderResponse cancelledOrder = deliveryOrderService.cancel(orderToCancel.id(), "Vevő lemondta", dispatcherId);
         assertEquals(DeliveryOrderStatus.CANCELLED, cancelledOrder.status());
         assertEquals(TaskStatus.CANCELLED, taskService.findById(openPick.id()).status());
         assertEquals(0, inventoryItemRepository.findById(movedItemId).orElseThrow().getReservedQuantity());
         assertEquals(0, stockReservationRepository.findByInventoryItemIdAndStatus(movedItemId, ReservationStatus.ACTIVE).size());
         assertThrows(IllegalArgumentException.class, () -> deliveryOrderService.cancel(orderToCancel.id(), "Ismét"));
+        // Picking task cannot be created for CANCELLED delivery order
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                1, orderToCancel.id(), null, null, null
+        ), dispatcherId));
     }
 }

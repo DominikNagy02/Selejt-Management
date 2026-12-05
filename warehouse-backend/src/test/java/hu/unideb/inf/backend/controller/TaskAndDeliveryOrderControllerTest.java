@@ -217,8 +217,8 @@ class TaskAndDeliveryOrderControllerTest {
         when(taskService.cancel(eq(20L), eq("Body fallback"), eq(2L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
         when(taskService.cancel(eq(20L), isNull(), eq(1L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
 
-        when(deliveryOrderService.cancel(10L, "Vevő lemondta")).thenReturn(cancelledOrder);
-        when(deliveryOrderService.cancel(11L, null)).thenThrow(new IllegalArgumentException("Már visszavonva."));
+        when(deliveryOrderService.cancel(10L, "Vevő lemondta", 2L)).thenReturn(cancelledOrder);
+        when(deliveryOrderService.cancel(11L, null, 1L)).thenThrow(new IllegalArgumentException("Már visszavonva."));
 
         mockMvc.perform(post("/api/v1/tasks/20/accept").header("X-User-Id", "3"))
                 .andExpect(status().isOk())
@@ -299,6 +299,7 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         mockMvc.perform(post("/api/v1/delivery-orders/10/cancel")
+                        .header("X-User-Id", "2")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Vevő lemondta"}

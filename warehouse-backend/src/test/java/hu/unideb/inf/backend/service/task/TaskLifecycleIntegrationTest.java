@@ -341,12 +341,20 @@ class TaskLifecycleIntegrationTest {
 
         // Cancelling the delivery order via REST releases reservations and cancels its open task
         mockMvc.perform(post("/api/v1/delivery-orders/{id}/cancel", secondOrderId)
+                        .header("X-User-Id", dispatcherId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Vevői lemondás"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        Long cancelActorId = jdbcTemplate.queryForObject(
+                "SELECT performed_by FROM audit_events WHERE entity_type = 'DELIVERY_ORDER' AND entity_id = ? AND action = 'CANCELLED'",
+                Long.class,
+                secondOrderId
+        );
+        assertEquals(dispatcherId, cancelActorId);
 
         assertEquals(TaskStatus.CANCELLED, taskRepository.findById(secondTaskId).orElseThrow().getStatus());
         InventoryItemEntity afterOrderCancel = inventoryItemRepository.findById(stock.inventoryItemId()).orElseThrow();

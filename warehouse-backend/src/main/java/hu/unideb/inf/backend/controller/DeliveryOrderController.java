@@ -61,8 +61,9 @@ public class DeliveryOrderController {
     public DeliveryOrderResponse cancel(
             @PathVariable("id") Long id,
             @RequestParam(name = "reason", required = false) String reason,
-            @Valid @RequestBody(required = false) CancelRequest body
+            @Valid @RequestBody(required = false) CancelRequest body,
+            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
     ) {
-        return deliveryOrderService.cancel(id, CancelRequest.resolveReason(reason, body));
+        return deliveryOrderService.cancel(id, CancelRequest.resolveReason(reason, body), userId);
     }
 }
