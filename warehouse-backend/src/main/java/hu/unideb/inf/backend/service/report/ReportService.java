@@ -111,7 +111,10 @@ public class ReportService {
             );
         }
 
-        Map<Long, String> usernames = auditService.loadUsernames();
+        List<Long> userIds = filtered.stream()
+                .map(StockMovementEntity::getPerformedBy)
+                .toList();
+        Map<Long, String> usernames = auditService.loadUsernames(userIds);
         List<AuditLogResponse> responses = filtered.stream()
                 .map(m -> auditService.toResponse(m, usernames.get(m.getPerformedBy())))
                 .toList();
