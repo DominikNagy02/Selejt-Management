@@ -1,13 +1,24 @@
 package hu.unideb.inf.backend.service.masterdata;
 
+import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
+import hu.unideb.inf.backend.model.entity.LotEntity;
 import hu.unideb.inf.backend.model.entity.ProductEntity;
+import hu.unideb.inf.backend.model.entity.ShelfEntity;
+import hu.unideb.inf.backend.model.entity.WarehouseEntity;
+import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
+import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
+import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
+import hu.unideb.inf.core.exception.ZoneMismatchException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,13 +48,24 @@ class ProductServiceTest {
     private ProductRepository productRepository;
 
     @Mock
+    private InventoryItemRepository inventoryItemRepository;
+
+    @Mock
+    private ShelfRepository shelfRepository;
+
+    @Mock
     private AuditService auditService;
 
     private ProductService productService;
 
     @BeforeEach
     void setUp() {
-        productService = new ProductService(productRepository, auditService);
+        productService = new ProductService(
+                productRepository,
+                inventoryItemRepository,
+                shelfRepository,
+                auditService
+        );
     }
 
     @Test
@@ -179,6 +201,57 @@ class ProductServiceTest {
         existing.setActive(true);
         ProductResponse deactivated = productService.deactivate(1L);
         assertFalse(deactivated.active());
+    }
+
+    @Test
+    void updateSynchronizesShelfLoadAndGuardsZoneAndCapacityForLiveStock() {
+        ProductEntity existing = product(1L, "SKU-LIVE", "5990010", "Termék", ZoneType.NORMAL, true);
+        WarehouseEntity wh = new WarehouseEntity("WH-1", "Raktár", null, true);
+        ZoneEntity normalZone = new ZoneEntity(wh, "Z-N", "Normál", ZoneType.NORMAL, true);
+        ShelfEntity shelf = new ShelfEntity(
+                normalZone, "S-01", StorageType.RACK, 2,
+                new BigDecimal("25.000"), new BigDecimal("0.250000"), true
+        );
+        shelf.setId(10L);
+        shelf.setCurrentWeightKg(new BigDecimal("10.000"));
+        shelf.setCurrentVolumeM3(new BigDecimal("0.100000"));
+
+        LotEntity lot = new LotEntity(existing, "LOT-1", null);
+        InventoryItemEntity liveItem = new InventoryItemEntity(
+                shelf, lot, 0, 10, 0, InventoryStatus.STORED, Instant.parse("2026-11-26T10:00:00Z")
+        );
+
+        when(productRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(inventoryItemRepository.findByLotProductId(1L)).thenReturn(List.of(liveItem));
+        when(productRepository.save(any(ProductEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(shelfRepository.save(any(ShelfEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Changing requiredZoneType while live stock sits on NORMAL shelf fails with 409 ZoneMismatchException
+        assertThrows(ZoneMismatchException.class, () -> productService.update(1L, new ProductRequest(
+                "SKU-LIVE", "5990010", "Termék", null,
+                new BigDecimal("1.000"), new BigDecimal("0.010000"),
+                false, ZoneType.CHILLED, 5, true
+        )));
+
+        // Increasing unit weight & volume beyond shelf max fails with 409 ShelfCapacityExceededException
+        ShelfCapacityExceededException capEx = assertThrows(
+                ShelfCapacityExceededException.class,
+                () -> productService.update(1L, new ProductRequest(
+                        "SKU-LIVE", "5990010", "Termék", null,
+                        new BigDecimal("3.000"), new BigDecimal("0.030000"),
+                        false, ZoneType.NORMAL, 5, true
+                ))
+        );
+        assertEquals(2, capEx.getViolations().size());
+
+        // Increasing within shelf limits recalculates shelf load cleanly
+        productService.update(1L, new ProductRequest(
+                "SKU-LIVE", "5990010", "Termék", null,
+                new BigDecimal("2.000"), new BigDecimal("0.020000"),
+                false, ZoneType.NORMAL, 5, true
+        ));
+        assertEquals(0, new BigDecimal("20.000").compareTo(shelf.getCurrentWeightKg()));
+        assertEquals(0, new BigDecimal("0.200000").compareTo(shelf.getCurrentVolumeM3()));
     }
 
     private ProductEntity product(Long id, String sku, String barcode, String name, ZoneType zoneType, boolean active) {

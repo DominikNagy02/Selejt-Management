@@ -19,6 +19,7 @@ import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
 import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.InvalidTransferException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
 import hu.unideb.inf.core.exception.ZoneMismatchException;
@@ -268,5 +269,27 @@ class InventoryInboundIntegrationTest {
                 ResourceNotFoundException.class,
                 () -> shelfSuggestionService.suggest(99999L, 2, null, 5)
         );
+    }
+
+    @Test
+    void receiveRejectsMergingIntoBlockedInventoryItem() {
+        InboundResponse initial = inventoryService.receive(new InboundRequest(
+                normalProduct.getId(), normalShelf.getId(), 0, "BATCH-BLK", null, 3
+        ));
+        InventoryItemEntity item = inventoryItemRepository.findById(initial.inventoryItemId()).orElseThrow();
+        item.setStatus(InventoryStatus.BLOCKED);
+        inventoryItemRepository.saveAndFlush(item);
+
+        InvalidTransferException ex = assertThrows(
+                InvalidTransferException.class,
+                () -> inventoryService.receive(new InboundRequest(
+                        normalProduct.getId(), normalShelf.getId(), 0, "BATCH-BLK", null, 2
+                ))
+        );
+        assertEquals(409, ex.getHttpStatus());
+        assertEquals(3, inventoryItemRepository.findById(initial.inventoryItemId()).orElseThrow().getQuantity());
+        assertEquals(0, new BigDecimal("15.000").compareTo(
+                shelfRepository.findById(normalShelf.getId()).orElseThrow().getCurrentWeightKg()
+        ));
     }
 }

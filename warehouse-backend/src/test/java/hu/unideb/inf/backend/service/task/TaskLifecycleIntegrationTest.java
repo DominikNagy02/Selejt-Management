@@ -356,6 +356,13 @@ class TaskLifecycleIntegrationTest {
         );
         assertEquals(dispatcherId, cancelActorId);
 
+        Long cascadedTaskCancelActor = jdbcTemplate.queryForObject(
+                "SELECT performed_by FROM audit_events WHERE entity_type = 'TASK' AND entity_id = ? AND action = 'CANCELLED'",
+                Long.class,
+                secondTaskId
+        );
+        assertEquals(dispatcherId, cascadedTaskCancelActor);
+
         assertEquals(TaskStatus.CANCELLED, taskRepository.findById(secondTaskId).orElseThrow().getStatus());
         InventoryItemEntity afterOrderCancel = inventoryItemRepository.findById(stock.inventoryItemId()).orElseThrow();
         assertEquals(10, afterOrderCancel.getQuantity());

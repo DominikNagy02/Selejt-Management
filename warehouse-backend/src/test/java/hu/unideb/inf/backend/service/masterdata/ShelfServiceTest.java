@@ -1,18 +1,24 @@
 package hu.unideb.inf.backend.service.masterdata;
 
+import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
+import hu.unideb.inf.backend.model.entity.LotEntity;
+import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
+import hu.unideb.inf.core.exception.ZoneMismatchException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,13 +50,16 @@ class ShelfServiceTest {
     private ZoneRepository zoneRepository;
 
     @Mock
+    private InventoryItemRepository inventoryItemRepository;
+
+    @Mock
     private AuditService auditService;
 
     private ShelfService shelfService;
 
     @BeforeEach
     void setUp() {
-        shelfService = new ShelfService(shelfRepository, zoneRepository, auditService);
+        shelfService = new ShelfService(shelfRepository, zoneRepository, inventoryItemRepository, auditService);
     }
 
     @Test
@@ -199,6 +208,52 @@ class ShelfServiceTest {
         existing.setActive(true);
         ShelfResponse deactivated = shelfService.deactivate(100L);
         assertFalse(deactivated.active());
+    }
+
+    @Test
+    void updateRejectsTierReductionOrZoneTypeChangeViolatingLiveStock() {
+        WarehouseEntity wh = warehouse(1L, "WH-01");
+        ZoneEntity normalZone = zone(10L, wh, "Z-01");
+        ZoneEntity chilledZone = new ZoneEntity(wh, "Z-02", "Hűtött", ZoneType.CHILLED, true);
+        chilledZone.setId(20L);
+        ShelfEntity existing = shelf(100L, normalZone, "S-01-01", true, "500.000", "2.000000", "10.000", "0.100000");
+
+        ProductEntity normalProduct = new ProductEntity(
+                "SKU-N", "599001", "Normál", null,
+                new BigDecimal("1.000"), new BigDecimal("0.010000"), ZoneType.NORMAL, 1, true
+        );
+        normalProduct.setId(5L);
+        LotEntity lot = new LotEntity(normalProduct, "LOT-1", null);
+        InventoryItemEntity liveOnTier2 = new InventoryItemEntity(
+                existing, lot, 2, 5, 0, InventoryStatus.STORED, Instant.parse("2026-11-26T10:00:00Z")
+        );
+        InventoryItemEntity depletedOnTier2 = new InventoryItemEntity(
+                existing, lot, 2, 0, 0, InventoryStatus.DEPLETED, Instant.parse("2026-11-26T10:00:00Z")
+        );
+
+        when(shelfRepository.findById(100L)).thenReturn(Optional.of(existing));
+        when(zoneRepository.findById(10L)).thenReturn(Optional.of(normalZone));
+        when(zoneRepository.findById(20L)).thenReturn(Optional.of(chilledZone));
+        when(inventoryItemRepository.findByShelfId(100L)).thenReturn(List.of(liveOnTier2));
+
+        assertThrows(ShelfCapacityExceededException.class, () -> shelfService.update(100L, new ShelfRequest(
+                10L, "S-01-01", StorageType.RACK, 2,
+                new BigDecimal("500.000"), new BigDecimal("2.000000"), true
+        )));
+
+        assertThrows(ZoneMismatchException.class, () -> shelfService.update(100L, new ShelfRequest(
+                20L, "S-01-01", StorageType.RACK, 3,
+                new BigDecimal("500.000"), new BigDecimal("2.000000"), true
+        )));
+
+        when(inventoryItemRepository.findByShelfId(100L)).thenReturn(List.of(depletedOnTier2));
+        when(shelfRepository.save(any(ShelfEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        ShelfResponse movedWhenDepleted = shelfService.update(100L, new ShelfRequest(
+                20L, "S-01-01", StorageType.RACK, 1,
+                new BigDecimal("500.000"), new BigDecimal("2.000000"), true
+        ));
+        assertEquals(20L, movedWhenDepleted.zoneId());
+        assertEquals(1, movedWhenDepleted.maxTiers());
     }
 
     private WarehouseEntity warehouse(Long id, String code) {
