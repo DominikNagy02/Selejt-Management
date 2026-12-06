@@ -1,18 +1,26 @@
 package hu.unideb.inf.backend.service.facade;
 
+import hu.unideb.inf.backend.service.facade.dto.InventoryViewDto;
 import hu.unideb.inf.backend.service.facade.dto.ShelfViewDto;
 import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
 import hu.unideb.inf.backend.service.facade.dto.WarehouseHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
+import hu.unideb.inf.core.dto.AuditLogResponse;
+import hu.unideb.inf.core.dto.InboundRequest;
+import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ScrapRequest;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
 import hu.unideb.inf.core.dto.WarehouseRequest;
 import hu.unideb.inf.core.dto.WarehouseResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
+import hu.unideb.inf.core.enums.MovementType;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
@@ -22,6 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -245,7 +254,6 @@ class DemoAdminViewFacadeTest {
     @Test
     @DisplayName("Should support CRUD and toggle for warehouses, zones and shelves")
     void testWarehouseZoneShelfCrudAndToggle() {
-        // Warehouse CRUD + toggle
         WarehouseResponse createdWh = facade.createWarehouse(
                 new WarehouseRequest("WH-NEW", "Új Raktár", "Cím", null)
         );
@@ -266,7 +274,6 @@ class DemoAdminViewFacadeTest {
                 .isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> facade.toggleWarehouseActive(999L)).isInstanceOf(ResourceNotFoundException.class);
 
-        // Zone CRUD + toggle
         ZoneResponse createdZone = facade.createZone(
                 new ZoneRequest(createdWh.id(), "Z-NEW", "Új Zóna", ZoneType.HAZARDOUS, null)
         );
@@ -287,7 +294,6 @@ class DemoAdminViewFacadeTest {
                 .isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> facade.toggleZoneActive(999L)).isInstanceOf(ResourceNotFoundException.class);
 
-        // Shelf CRUD + toggle
         ShelfResponse createdShelf = facade.createShelf(
                 new ShelfRequest(createdZone.id(), "S-NEW-1", StorageType.GROUND, 2,
                         new BigDecimal("1000.000"), new BigDecimal("5.000000"), null)
@@ -306,7 +312,6 @@ class DemoAdminViewFacadeTest {
         ShelfResponse toggledShelf = facade.toggleShelfActive(createdShelf.id());
         assertThat(toggledShelf.active()).isFalse();
 
-        // Decreasing capacity below current load on shelf 1 (450 kg, 1.2 m3) should fail
         assertThatThrownBy(() -> facade.updateShelf(
                 1L,
                 new ShelfRequest(1L, "A-01-1", StorageType.RACK, 4,
@@ -325,5 +330,148 @@ class DemoAdminViewFacadeTest {
                 new ShelfRequest(1L, "X", StorageType.RACK, 1, BigDecimal.TEN, BigDecimal.ONE, true)
         )).isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> facade.toggleShelfActive(999L)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("Should list and filter inventory items and expose InventoryViewDto helpers")
+    void testInventoryFilteringAndViewDto() {
+        assertThat(facade.getShelves()).hasSize(6);
+        assertThat(facade.getInventoryItems(null, null, null)).hasSize(4);
+        assertThat(facade.getInventoryItems("LOT-44", null, null)).hasSize(1);
+        assertThat(facade.getInventoryItems("C-01-1", null, null)).hasSize(1);
+        assertThat(facade.getInventoryItems("motorolaj", 1L, ZoneType.NORMAL)).hasSize(1);
+        assertThat(facade.getInventoryItems("SKU-3011", null, ZoneType.CHILLED)).hasSize(1);
+
+        LocalDate today = LocalDate.now();
+        InventoryViewDto noExpiry = new InventoryViewDto(
+                99L, 2L, "SKU-X", "Termék", ZoneType.NORMAL,
+                1L, "A-01-1", "Z-NORM-A", 0, "LOT-NONE",
+                null, 5, 10, InventoryStatus.STORED, Instant.now()
+        );
+        assertThat(noExpiry.getAvailableQuantity()).isZero();
+        assertThat(noExpiry.isExpired(today)).isFalse();
+        assertThat(noExpiry.isExpiringSoon(today)).isFalse();
+        assertThat(noExpiry.getExpiryLabel(today)).isEqualTo("Nincs lejárat");
+        assertThat(noExpiry.getExpiryBadgeClass(today)).contains("bg-light");
+
+        InventoryViewDto expired = facade.getExpiredInventoryItems().get(0);
+        assertThat(expired.isExpired(today)).isTrue();
+        assertThat(expired.getExpiryLabel(today)).isEqualTo("Lejárt");
+        assertThat(expired.getExpiryBadgeClass(today)).contains("bg-danger-subtle");
+
+        InventoryViewDto soon = facade.getInventoryItems("LOT-44", null, null).get(0);
+        assertThat(soon.isExpiringSoon(today)).isTrue();
+        assertThat(soon.getExpiryLabel(today)).isEqualTo("Hamarosan lejár");
+        assertThat(soon.getExpiryBadgeClass(today)).contains("bg-warning-subtle");
+
+        InventoryViewDto valid = facade.getInventoryItems("LOT-OIL-2027-01", null, null).get(0);
+        assertThat(valid.getExpiryLabel(today)).isEqualTo("Érvényes");
+        assertThat(valid.getExpiryBadgeClass(today)).contains("bg-success-subtle");
+    }
+
+    @Test
+    @DisplayName("Should suggest best-fit shelves and handle inbound creation, merge and validation errors")
+    void testShelfSuggestionAndInbound() {
+        assertThat(facade.suggestShelves(null, 5)).isEmpty();
+        assertThat(facade.suggestShelves(2L, 0)).isEmpty();
+
+        // Product 2 (NORMAL, 3.8 kg): A-02-1 has 200 kg free (tighter fit), A-01-1 has 550 kg free
+        List<ShelfSuggestionResponse> suggestions = facade.suggestShelves(2L, 10);
+        assertThat(suggestions).hasSize(2);
+        assertThat(suggestions.get(0).shelfCode()).isEqualTo("A-02-1");
+        assertThat(suggestions.get(1).shelfCode()).isEqualTo("A-01-1");
+
+        // Too heavy for any shelf
+        assertThat(facade.suggestShelves(2L, 1000)).isEmpty();
+
+        // Successful new inbound (with null tierLevel defaulting to 0)
+        InboundResponse created = facade.registerInbound(new InboundRequest(
+                2L, 1L, null, "LOT-NEW-99", LocalDate.now().plusDays(90), 5
+        ));
+        assertThat(created.tierLevel()).isZero();
+        assertThat(created.quantity()).isEqualTo(5);
+
+        // Merge into same (shelf, product, tier, batch)
+        InboundResponse merged = facade.registerInbound(new InboundRequest(
+                2L, 1L, 0, "LOT-NEW-99", null, 3
+        ));
+        assertThat(merged.inventoryItemId()).isEqualTo(created.inventoryItemId());
+        assertThat(merged.quantity()).isEqualTo(8);
+
+        // Inactive product
+        assertThatThrownBy(() -> facade.registerInbound(new InboundRequest(
+                4L, 1L, 0, "LOT-X", null, 1
+        ))).isInstanceOf(IllegalArgumentException.class);
+
+        // Inactive shelf
+        assertThatThrownBy(() -> facade.registerInbound(new InboundRequest(
+                2L, 6L, 0, "LOT-X", null, 1
+        ))).isInstanceOf(IllegalArgumentException.class);
+
+        // Inactive zone with active shelf
+        ShelfResponse shelfInInactiveZone = facade.createShelf(new ShelfRequest(
+                4L, "D-02-G", StorageType.GROUND, 1,
+                new BigDecimal("500.000"), new BigDecimal("2.000000"), true
+        ));
+        assertThatThrownBy(() -> facade.registerInbound(new InboundRequest(
+                2L, shelfInInactiveZone.id(), 0, "LOT-X", null, 1
+        ))).isInstanceOf(IllegalArgumentException.class);
+
+        // Zone mismatch (NORMAL product on CHILLED shelf)
+        assertThatThrownBy(() -> facade.registerInbound(new InboundRequest(
+                2L, 3L, 0, "LOT-X", null, 1
+        ))).isInstanceOf(IllegalArgumentException.class);
+
+        // Invalid tierLevel (>= maxTiers)
+        assertThatThrownBy(() -> facade.registerInbound(new InboundRequest(
+                2L, 1L, 10, "LOT-X", null, 1
+        ))).isInstanceOf(IllegalArgumentException.class);
+
+        // Missing expiration date for requiresExpiry product (product 1)
+        assertThatThrownBy(() -> facade.registerInbound(new InboundRequest(
+                1L, 5L, 0, "LOT-NOEXP", null, 1
+        ))).isInstanceOf(IllegalArgumentException.class);
+
+        // Capacity exceeded
+        assertThatThrownBy(() -> facade.registerInbound(new InboundRequest(
+                2L, 2L, 0, "LOT-HEAVY", null, 100
+        ))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("Should scrap available stock, deplete at zero, protect reserved stock and validate reason")
+    void testScrapInventoryAndHistory() {
+        assertThat(facade.getExpiredInventoryItems()).hasSize(2);
+        assertThat(facade.getScrapHistory()).hasSize(2);
+
+        // Partial scrap on item 1 (15 qty, 0 reserved)
+        AuditLogResponse partial = facade.scrapInventory(new ScrapRequest(1L, 5, "Sérült csomagolás"));
+        assertThat(partial.movementType()).isEqualTo(MovementType.SCRAP);
+        assertThat(partial.quantity()).isEqualTo(5);
+        assertThat(partial.reason()).isEqualTo("Sérült csomagolás");
+        assertThat(facade.getScrapHistory()).hasSize(3);
+
+        // Remaining 10 -> full depletion sets DEPLETED status
+        facade.scrapInventory(new ScrapRequest(1L, 10, "Teljes selejtezés"));
+        InventoryViewDto depleted = facade.getInventoryItems("LOT-DOT4-2026-01", null, null).get(0);
+        assertThat(depleted.quantity()).isZero();
+        assertThat(depleted.status()).isEqualTo(InventoryStatus.DEPLETED);
+        assertThat(facade.getExpiredInventoryItems()).hasSize(1);
+
+        // Reserved stock protection on item 3 (25 qty, 5 reserved -> max 20 available)
+        assertThatThrownBy(() -> facade.scrapInventory(new ScrapRequest(3L, 21, "Túl sok")))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Blank reason
+        assertThatThrownBy(() -> facade.scrapInventory(new ScrapRequest(3L, 1, "   ")))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Non-positive quantity
+        assertThatThrownBy(() -> facade.scrapInventory(new ScrapRequest(3L, 0, "Nulla")))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Unknown inventory item
+        assertThatThrownBy(() -> facade.scrapInventory(new ScrapRequest(999L, 1, "Hiányzik")))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 }
