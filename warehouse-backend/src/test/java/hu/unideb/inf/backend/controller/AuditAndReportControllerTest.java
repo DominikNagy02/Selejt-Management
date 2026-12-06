@@ -17,16 +17,22 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -69,6 +75,7 @@ class AuditAndReportControllerTest {
                 Map.of(MovementType.INBOUND, new MovementHistoryReportResponse.MovementTypeSummary(1, 20)),
                 new PageResponse<>(List.of(movement), 0, 50, 1, 1, true, true)
         );
+        byte[] samplePdf = "%PDF-1.4 sample".getBytes(StandardCharsets.US_ASCII);
 
         when(auditService.findMovements(
                 eq(MovementType.INBOUND), eq(10L), eq(3L), eq(5L), eq(99L), eq(2L), eq(FROM), eq(TO), any(Pageable.class)
@@ -82,6 +89,9 @@ class AuditAndReportControllerTest {
                 .thenReturn(new PageResponse<>(List.of(event), 0, 20, 1, 1, true, true));
 
         when(reportService.inventorySummary(1L, ZoneType.NORMAL, true)).thenReturn(List.of(summary));
+        when(inventoryPdfExportService.exportInventorySummary(List.of(summary))).thenReturn(samplePdf);
+        when(inventoryPdfExportService.buildFilename("inventory-report"))
+                .thenReturn("inventory-report-2026-11-15.pdf");
         when(reportService.movementHistory(eq(MovementType.INBOUND), eq(10L), eq(FROM), eq(TO), any(Pageable.class)))
                 .thenReturn(report);
 
@@ -120,6 +130,15 @@ class AuditAndReportControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].productSku").value("SKU-1"))
                 .andExpect(jsonPath("$[0].belowMinimum").value(true));
+
+        mockMvc.perform(get("/api/v1/reports/inventory-pdf")
+                        .param("warehouseId", "1")
+                        .param("zoneType", "NORMAL")
+                        .param("belowMinimumOnly", "true"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("inventory-report-2026-11-15.pdf")))
+                .andExpect(content().bytes(samplePdf));
 
         mockMvc.perform(get("/api/v1/reports/movement-history")
                         .param("movementType", "INBOUND")
