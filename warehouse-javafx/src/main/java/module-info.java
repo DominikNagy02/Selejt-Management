@@ -9,6 +9,7 @@ module hu.unideb.inf.javafx {
     opens hu.unideb.inf.javafx to javafx.fxml;
     opens hu.unideb.inf.javafx.controller to javafx.fxml;
     opens hu.unideb.inf.javafx.model to com.fasterxml.jackson.databind;
+    opens hu.unideb.inf.javafx.service to com.fasterxml.jackson.databind;
 
     exports hu.unideb.inf.javafx;
     exports hu.unideb.inf.javafx.controller;
