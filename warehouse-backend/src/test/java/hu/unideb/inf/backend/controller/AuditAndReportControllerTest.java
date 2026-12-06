@@ -3,6 +3,7 @@ package hu.unideb.inf.backend.controller;
 import hu.unideb.inf.backend.config.ClockConfig;
 import hu.unideb.inf.backend.service.audit.AuditEventResponse;
 import hu.unideb.inf.backend.service.audit.AuditService;
+import hu.unideb.inf.backend.service.report.InventoryPdfExportService;
 import hu.unideb.inf.backend.service.report.MovementHistoryReportResponse;
 import hu.unideb.inf.backend.service.report.ReportService;
 import hu.unideb.inf.core.dto.AuditLogResponse;
@@ -44,6 +45,9 @@ class AuditAndReportControllerTest {
 
     @MockBean
     private ReportService reportService;
+
+    @MockBean
+    private InventoryPdfExportService inventoryPdfExportService;
 
     @Test
     void auditLogAndReportEndpointsReturnExpectedDataAndMapErrors() throws Exception {
