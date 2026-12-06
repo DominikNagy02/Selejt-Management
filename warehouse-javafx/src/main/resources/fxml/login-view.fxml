@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="hu.unideb.inf.javafx.controller.LoginController"
+      spacing="14"
+      alignment="CENTER"
+      maxWidth="420">
+
+    <Label text="RAKTÁROS BEJELENTKEZÉS" styleClass="status-title"/>
+
+    <VBox spacing="6" maxWidth="380">
+        <Label text="Felhasználónév:"/>
+        <TextField fx:id="usernameField" promptText="pl. worker" onAction="#onLogin"/>
+    </VBox>
+
+    <VBox spacing="6" maxWidth="380">
+        <Label text="Jelszó:"/>
+        <PasswordField fx:id="passwordField" promptText="pl. worker123" onAction="#onLogin"/>
+    </VBox>
+
+    <CheckBox fx:id="demoModeCheckBox" text="Demó mód (backend nélkül: worker / worker123)"
+              selected="true" onAction="#onDemoModeToggled"/>
+
+    <Button fx:id="loginButton" text="Bejelentkezés (ENTER)" defaultButton="true"
+            styleClass="primary-button" maxWidth="380" onAction="#onLogin"/>
+
+    <Label fx:id="errorLabel" visible="false" managed="false" wrapText="true"
+           maxWidth="380" styleClass="error-label"/>
+</VBox>
