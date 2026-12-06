@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="hu" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(~{::main-body}, ~{::title})}">
+<head>
+    <title>Smart WMS - Mozgásnapló &amp; Audit</title>
+</head>
+<body>
+<div th:fragment="main-body">
+
+    <div th:if="${errorMessage}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <span th:text="${errorMessage}">Hibás szűrőfeltétel</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <h3 class="fw-bold text-dark mb-0">Mozgásnapló &amp; Audit Napló</h3>
+            <p class="text-muted small mb-0">Raktári készletmozgások teljes körű visszakövethetősége típus, cikkszám és időszak alapján (FR-11)</p>
+        </div>
+        <div class="d-flex gap-2">
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2"
+                  th:text="|${#lists.size(auditLogs)} bejegyzés|">6 bejegyzés</span>
+            <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-2"
+                  th:text="|Össz. mozgás: ${totalMovedQuantity} db|">Össz. mozgás: 92 db</span>
+            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2"
+                  th:text="|Selejt: ${scrapCount} esemény|">Selejt: 2 esemény</span>
+        </div>
+    </div>
+
+    <!-- Szűrőpanel -->
+    <div class="card border-0 shadow-sm rounded-3 mb-4 p-3">
+        <form th:action="@{/admin/audit}" method="get" class="row g-2 align-items-end">
+            <div class="col-12 col-md-3">
+                <label for="movementType" class="form-label small fw-semibold mb-1">Művelettípus</label>
+                <select id="movementType" name="movementType" class="form-select form-select-sm">
+                    <option value="" th:selected="${selectedMovementType == null}">Minden művelettípus</option>
+                    <option th:each="mt : ${movementTypes}"
+                            th:value="${mt}"
+                            th:text="${mt}"
+                            th:selected="${mt == selectedMovementType}">INBOUND</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label for="sku" class="form-label small fw-semibold mb-1">Cikkszám (SKU) / Termék</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-light border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input id="sku"
+                           type="text"
+                           class="form-control border-start-0"
+                           name="sku"
+                           th:value="${sku}"
+                           placeholder="pl. SKU-1092 vagy Motorolaj">
+                </div>
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="fromDate" class="form-label small fw-semibold mb-1">Kezdő dátum</label>
+                <input id="fromDate"
+                       type="date"
+                       name="fromDate"
+                       class="form-control form-control-sm"
+                       th:value="${fromDate}">
+            </div>
+            <div class="col-6 col-md-2">
+                <label for="toDate" class="form-label small fw-semibold mb-1">Záró dátum</label>
+                <input id="toDate"
+                       type="date"
+                       name="toDate"
+                       class="form-control form-control-sm"
+                       th:value="${toDate}">
+            </div>
+            <div class="col-12 col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
+                    <i class="bi bi-funnel me-1"></i> Szűrés
+                </button>
+                <a th:href="@{/admin/audit}" class="btn btn-outline-secondary btn-sm" title="Szűrők törlése">
+                    <i class="bi bi-x-circle"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Mozgástörténet táblázat -->
+    <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Időpont</th>
+                        <th scope="col">Típus</th>
+                        <th scope="col">Termék</th>
+                        <th scope="col">Forrás Polc</th>
+                        <th scope="col">Cél Polc</th>
+                        <th scope="col">Mennyiség</th>
+                        <th scope="col">Indoklás / Megjegyzés</th>
+                        <th scope="col">Végrehajtó</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="entry : ${auditLogs}">
+                        <td class="font-monospace small text-muted" th:text="${entry.createdAt}">2026-10-16T13:10:00Z</td>
+                        <td>
+                            <span th:if="${entry.movementType.name() == 'INBOUND'}"
+                                  class="badge bg-success-subtle text-success border border-success-subtle">
+                                <i class="bi bi-box-arrow-in-down me-1"></i> INBOUND
+                            </span>
+                            <span th:if="${entry.movementType.name() == 'TRANSFER'}"
+                                  class="badge bg-info-subtle text-info border border-info-subtle">
+                                <i class="bi bi-arrow-left-right me-1"></i> TRANSFER
+                            </span>
+                            <span th:if="${entry.movementType.name() == 'PICKING'}"
+                                  class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                                <i class="bi bi-box-arrow-up me-1"></i> PICKING
+                            </span>
+                            <span th:if="${entry.movementType.name() == 'SCRAP'}"
+                                  class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                <i class="bi bi-trash3 me-1"></i> SCRAP
+                            </span>
+                            <span th:if="${entry.movementType.name() == 'ADJUSTMENT'}"
+                                  class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                <i class="bi bi-sliders me-1"></i> ADJUSTMENT
+                            </span>
+                        </td>
+                        <td>
+                            <div class="fw-bold font-monospace small text-primary" th:text="${entry.productSku}">SKU-2044</div>
+                            <div class="fw-semibold text-dark" th:text="${entry.productName}">Szintetikus Motorolaj</div>
+                        </td>
+                        <td>
+                            <span th:if="${entry.fromShelfCode != null}">
+                                <span class="font-monospace fw-semibold" th:text="${entry.fromShelfCode}">A-01-1</span>
+                                <span th:if="${entry.fromTierLevel != null}" class="badge bg-light text-dark border ms-1"
+                                      th:text="|Sz.${entry.fromTierLevel}|">Sz.0</span>
+                            </span>
+                            <span th:if="${entry.fromShelfCode == null}" class="text-muted">—</span>
+                        </td>
+                        <td>
+                            <span th:if="${entry.toShelfCode != null}">
+                                <span class="font-monospace fw-semibold" th:text="${entry.toShelfCode}">A-02-1</span>
+                                <span th:if="${entry.toTierLevel != null}" class="badge bg-light text-dark border ms-1"
+                                      th:text="|Sz.${entry.toTierLevel}|">Sz.1</span>
+                            </span>
+                            <span th:if="${entry.toShelfCode == null}" class="text-muted">—</span>
+                        </td>
+                        <td>
+                            <span class="fw-bold" th:text="|${entry.quantity} db|">15 db</span>
+                        </td>
+                        <td>
+                            <div th:text="${entry.reason ?: '—'}">Belső polcrendezés</div>
+                            <small th:if="${entry.taskId != null}" class="text-muted font-monospace"
+                                   th:text="|Feladat #${entry.taskId}|">Feladat #101</small>
+                        </td>
+                        <td class="small text-muted" th:text="${entry.performedByUsername}">worker</td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(auditLogs)}">
+                        <td colspan="8" class="text-center py-5 text-muted">
+                            <i class="bi bi-journal-x fs-2 d-block mb-2"></i>
+                            Nincs a megadott szűrési feltételeknek megfelelő mozgásbejegyzés.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

@@ -17,8 +17,10 @@ import hu.unideb.inf.core.dto.WarehouseRequest;
 import hu.unideb.inf.core.dto.WarehouseResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
+import hu.unideb.inf.core.enums.MovementType;
 import hu.unideb.inf.core.enums.ZoneType;
 
+import java.time.LocalDate;
 import java.util.List;
 
 public interface AdminViewFacade {
@@ -90,4 +92,6 @@ public interface AdminViewFacade {
     List<AuditLogResponse> getScrapHistory();
 
     AuditLogResponse scrapInventory(ScrapRequest request);
+
+    List<AuditLogResponse> getAuditLogs(MovementType movementType, String sku, LocalDate fromDate, LocalDate toDate);
 }

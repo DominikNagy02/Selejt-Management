@@ -197,7 +197,7 @@ public class DemoAdminViewFacade implements AdminViewFacade {
     ));
 
     private final List<InventoryViewDto> inventoryItems;
-    private final List<AuditLogResponse> scrapHistory = new CopyOnWriteArrayList<>(List.of(
+    private final List<AuditLogResponse> auditLogs = new CopyOnWriteArrayList<>(List.of(
             new AuditLogResponse(
                     1L, MovementType.SCRAP, 1L, "SKU-1092", "Fékfolyadék DOT4 500ml",
                     1L, 5L, "C-01-1", 0, null, null, null,
@@ -209,6 +209,30 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                     3L, 3L, "B-01-1", 0, null, null, null,
                     2, "Lejárt szavatossági idő", null, 1L, "Adminisztrátor",
                     Instant.parse("2026-10-14T15:45:00Z")
+            ),
+            new AuditLogResponse(
+                    3L, MovementType.INBOUND, 2L, "SKU-2044", "Szintetikus Motorolaj 5W30 4L",
+                    4L, null, null, null, 1L, "A-01-1", 2,
+                    60, "Beszállítói bevételezés", null, 2L, "dispatcher",
+                    Instant.parse("2026-10-12T09:00:00Z")
+            ),
+            new AuditLogResponse(
+                    4L, MovementType.TRANSFER, 2L, "SKU-2044", "Szintetikus Motorolaj 5W30 4L",
+                    2L, 1L, "A-01-1", 0, 2L, "A-02-1", 1,
+                    15, "Belső polcrendezés", 101L, 3L, "worker",
+                    Instant.parse("2026-10-15T08:20:00Z")
+            ),
+            new AuditLogResponse(
+                    5L, MovementType.PICKING, 3L, "SKU-3011", "Hűtőfolyadék Koncentrátum -35C 1L",
+                    3L, 3L, "B-01-1", 0, null, null, null,
+                    10, "FEFO komissiózás (DO-2026-042)", 102L, 3L, "worker",
+                    Instant.parse("2026-10-16T13:10:00Z")
+            ),
+            new AuditLogResponse(
+                    6L, MovementType.ADJUSTMENT, 1L, "SKU-1092", "Fékfolyadék DOT4 500ml",
+                    1L, 5L, "C-01-1", 0, 5L, "C-01-1", 0,
+                    1, "Leltári korrekció", null, 1L, "Adminisztrátor",
+                    Instant.parse("2026-10-17T09:40:00Z")
             )
     ));
 
@@ -217,7 +241,7 @@ public class DemoAdminViewFacade implements AdminViewFacade {
     private final AtomicLong nextZoneId = new AtomicLong(5L);
     private final AtomicLong nextShelfId = new AtomicLong(7L);
     private final AtomicLong nextInventoryId = new AtomicLong(5L);
-    private final AtomicLong nextScrapId = new AtomicLong(3L);
+    private final AtomicLong nextAuditId = new AtomicLong(7L);
 
     public DemoAdminViewFacade() {
         this(Clock.systemDefaultZone());
@@ -748,6 +772,7 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                         existing.receivedAt()
                 );
                 inventoryItems.set(i, merged);
+                recordInboundAudit(merged, request.quantity(), now);
                 return toInboundResponse(merged, newWeight, newVolume, now);
             }
         }
@@ -770,6 +795,7 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                 now
         );
         inventoryItems.add(created);
+        recordInboundAudit(created, request.quantity(), now);
         return toInboundResponse(created, newWeight, newVolume, now);
     }
 
@@ -784,9 +810,7 @@ public class DemoAdminViewFacade implements AdminViewFacade {
 
     @Override
     public List<AuditLogResponse> getScrapHistory() {
-        return scrapHistory.stream()
-                .sorted(Comparator.comparing(AuditLogResponse::createdAt).reversed())
-                .toList();
+        return getAuditLogs(MovementType.SCRAP, null, null, null);
     }
 
     @Override
@@ -840,7 +864,7 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                 updateShelfLoad(shelf.id(), newWeight, newVolume, now);
 
                 AuditLogResponse entry = new AuditLogResponse(
-                        nextScrapId.getAndIncrement(),
+                        nextAuditId.getAndIncrement(),
                         MovementType.SCRAP,
                         existing.productId(),
                         existing.productSku(),
@@ -859,11 +883,56 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                         getCurrentUsername(),
                         now
                 );
-                scrapHistory.add(entry);
+                auditLogs.add(entry);
                 return entry;
             }
         }
         throw ResourceNotFoundException.of("InventoryItem", request.inventoryId());
+    }
+
+    @Override
+    public List<AuditLogResponse> getAuditLogs(
+            MovementType movementType,
+            String sku,
+            LocalDate fromDate,
+            LocalDate toDate) {
+        String cleanSku = (sku != null) ? sku.trim().toLowerCase(Locale.ROOT) : "";
+        Instant fromInstant = (fromDate != null) ? fromDate.atStartOfDay(clock.getZone()).toInstant() : null;
+        Instant toExclusive = (toDate != null) ? toDate.plusDays(1).atStartOfDay(clock.getZone()).toInstant() : null;
+
+        return auditLogs.stream()
+                .filter(entry -> movementType == null || entry.movementType() == movementType)
+                .filter(entry -> cleanSku.isEmpty()
+                        || entry.productSku().toLowerCase(Locale.ROOT).contains(cleanSku)
+                        || entry.productName().toLowerCase(Locale.ROOT).contains(cleanSku))
+                .filter(entry -> fromInstant == null || !entry.createdAt().isBefore(fromInstant))
+                .filter(entry -> toExclusive == null || entry.createdAt().isBefore(toExclusive))
+                .sorted(Comparator.comparing(AuditLogResponse::createdAt).reversed()
+                        .thenComparing(Comparator.comparing(AuditLogResponse::id).reversed()))
+                .toList();
+    }
+
+    private void recordInboundAudit(InventoryViewDto item, int addedQuantity, Instant now) {
+        auditLogs.add(new AuditLogResponse(
+                nextAuditId.getAndIncrement(),
+                MovementType.INBOUND,
+                item.productId(),
+                item.productSku(),
+                item.productName(),
+                item.id(),
+                null,
+                null,
+                null,
+                item.shelfId(),
+                item.shelfCode(),
+                item.tierLevel(),
+                addedQuantity,
+                "Bevételezés (" + item.batchNumber() + ")",
+                null,
+                1L,
+                getCurrentUsername(),
+                now
+        ));
     }
 
     private void updateShelfLoad(Long shelfId, BigDecimal newWeight, BigDecimal newVolume, Instant now) {
