@@ -2,9 +2,11 @@ package hu.unideb.inf.javafx;
 
 import hu.unideb.inf.javafx.controller.InboundController;
 import hu.unideb.inf.javafx.controller.LoginController;
+import hu.unideb.inf.javafx.controller.TaskExecutionController;
 import hu.unideb.inf.javafx.controller.TerminalShellController;
 import hu.unideb.inf.javafx.model.InboundPresenter;
 import hu.unideb.inf.javafx.model.LoginPresenter;
+import hu.unideb.inf.javafx.model.TaskExecutionPresenter;
 import hu.unideb.inf.javafx.service.HttpWmsTerminalApi;
 import hu.unideb.inf.javafx.service.MockWmsTerminalApi;
 import hu.unideb.inf.javafx.service.TerminalSession;
@@ -26,6 +28,7 @@ public class TerminalApplication extends Application {
     private final HttpWmsTerminalApi httpApi = new HttpWmsTerminalApi(session);
     private boolean demoMode = true;
     private InboundController activeInboundController;
+    private TaskExecutionController activeTaskController;
 
     @Override
     public void start(Stage stage) throws IOException {
@@ -48,16 +51,25 @@ public class TerminalApplication extends Application {
                     }
                     openInboundSafe(shell);
                 }
+                case OPEN_TASKS -> {
+                    if (!session.isAuthenticated()) {
+                        shell.setStatusMessage("A feladatokhoz előbb jelentkezz be!");
+                        return;
+                    }
+                    openTasksSafe(shell);
+                }
                 case SIMULATE_SCAN -> {
                     if (activeInboundController != null) {
                         activeInboundController.handleSimulatedScan(DEMO_BARCODE);
+                    } else if (activeTaskController != null) {
+                        activeTaskController.handleSimulatedShelfScan();
                     } else {
                         shell.setStatusMessage("Szkenner szimuláció csak aktív műveleti képernyőn elérhető.");
                     }
                 }
                 case LOGOUT -> {
                     session.clear();
-                    activeInboundController = null;
+                    clearActiveViews();
                     shell.updateSession(session);
                     shell.setStatusMessage("Kijelentkezve");
                     showLoginSafe(shell);
@@ -74,7 +86,7 @@ public class TerminalApplication extends Application {
     }
 
     private void showLogin(TerminalShellController shell) throws IOException {
-        activeInboundController = null;
+        clearActiveViews();
         FXMLLoader loginLoader = new FXMLLoader(
                 TerminalApplication.class.getResource("/fxml/login-view.fxml")
         );
@@ -100,6 +112,7 @@ public class TerminalApplication extends Application {
     }
 
     private void showInbound(TerminalShellController shell) throws IOException {
+        clearActiveViews();
         FXMLLoader loader = new FXMLLoader(
                 TerminalApplication.class.getResource("/fxml/inbound-view.fxml")
         );
@@ -109,6 +122,24 @@ public class TerminalApplication extends Application {
         this.activeInboundController = controller;
         shell.setContent(view);
         shell.setStatusMessage("Bevételezés aktív");
+    }
+
+    private void showTasks(TerminalShellController shell) throws IOException {
+        clearActiveViews();
+        FXMLLoader loader = new FXMLLoader(
+                TerminalApplication.class.getResource("/fxml/tasks-view.fxml")
+        );
+        Node view = loader.load();
+        TaskExecutionController controller = loader.getController();
+        controller.init(new TaskExecutionPresenter(activeApi()), shell::setStatusMessage);
+        this.activeTaskController = controller;
+        shell.setContent(view);
+        shell.setStatusMessage("Feladatok aktív");
+    }
+
+    private void clearActiveViews() {
+        this.activeInboundController = null;
+        this.activeTaskController = null;
     }
 
     private void showLoginSafe(TerminalShellController shell) {
@@ -124,6 +155,14 @@ public class TerminalApplication extends Application {
             showInbound(shell);
         } catch (IOException e) {
             shell.setStatusMessage("Hiba a bevételezés képernyő betöltésekor");
+        }
+    }
+
+    private void openTasksSafe(TerminalShellController shell) {
+        try {
+            showTasks(shell);
+        } catch (IOException e) {
+            shell.setStatusMessage("Hiba a feladatok képernyő betöltésekor");
         }
     }
 
