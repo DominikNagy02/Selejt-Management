@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="hu" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(~{::main-body}, ~{::title})}">
+<head>
+    <title>Smart WMS - Leltár & Készlet</title>
+</head>
+<body>
+<div th:fragment="main-body">
+
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <span th:text="${successMessage}">Bevételezés sikeres!</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <h3 class="fw-bold text-dark mb-0">Leltár &amp; Készletáttekintés</h3>
+            <p class="text-muted small mb-0">Raktári készlettételek sarzsszám, polcszint és lejárati idő szerint (FR-03)</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a th:href="@{/admin/reports/print-sheet(query=${#strings.isEmpty(query) ? null : query}, shelfId=${selectedShelfId}, zoneType=${selectedZoneType})}"
+               class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-printer me-1"></i> Nyomtatható ív
+            </a>
+            <a th:href="@{/admin/reports/inventory-pdf(query=${#strings.isEmpty(query) ? null : query}, shelfId=${selectedShelfId}, zoneType=${selectedZoneType})}"
+               class="btn btn-outline-dark btn-sm">
+                <i class="bi bi-file-earmark-pdf me-1"></i> PDF Export
+            </a>
+            <a th:href="@{/admin/scrap}" class="btn btn-outline-danger btn-sm">
+                <i class="bi bi-trash3 me-1"></i> Selejtezés
+            </a>
+            <a th:href="@{/admin/inventory/new}" class="btn btn-primary btn-sm">
+                <i class="bi bi-box-arrow-in-down me-1"></i> Új Bevételezés
+            </a>
+        </div>
+    </div>
+
+    <!-- Összesítő kártyák -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card p-3">
+                <div class="text-muted small">Összes készlet</div>
+                <div class="fs-4 fw-bold text-dark" th:text="|${totalQuantity} db|">140 db</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card p-3">
+                <div class="text-muted small">Lefoglalt mennyiség</div>
+                <div class="fs-4 fw-bold text-primary" th:text="|${totalReserved} db|">15 db</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card p-3">
+                <div class="text-muted small">Hamarosan lejár (≤14 nap)</div>
+                <div class="fs-4 fw-bold text-warning" th:text="|${expiringSoonCount} tétel|">1 tétel</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card p-3">
+                <div class="text-muted small">Lejárt tétel</div>
+                <div class="fs-4 fw-bold text-danger" th:text="|${expiredCount} tétel|">2 tétel</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Szűrő sáv -->
+    <div class="card border-0 shadow-sm rounded-3 mb-4 p-3">
+        <form th:action="@{/admin/inventory}" method="get" class="row g-2 align-items-center">
+            <div class="col-12 col-md-4">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-light border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text"
+                           class="form-control border-start-0"
+                           name="query"
+                           th:value="${query}"
+                           placeholder="Keresés SKU, termék, sarzs vagy polckód alapján...">
+                </div>
+            </div>
+            <div class="col-12 col-md-3">
+                <select name="shelfId" class="form-select form-select-sm">
+                    <option value="" th:selected="${selectedShelfId == null}">Minden polc</option>
+                    <option th:each="s : ${shelves}"
+                            th:value="${s.id}"
+                            th:text="|${s.code} (${s.zoneCode})|"
+                            th:selected="${s.id == selectedShelfId}">A-01-1</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <select name="zoneType" class="form-select form-select-sm">
+                    <option value="" th:selected="${selectedZoneType == null}">Minden zónatípus</option>
+                    <option th:each="zt : ${zoneTypes}"
+                            th:value="${zt}"
+                            th:text="${zt}"
+                            th:selected="${zt == selectedZoneType}">NORMAL</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm">
+                    <i class="bi bi-funnel me-1"></i> Szűrés
+                </button>
+                <a th:href="@{/admin/inventory}" class="btn btn-outline-secondary btn-sm" title="Szűrők törlése">
+                    <i class="bi bi-x-circle"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Készlettábla -->
+    <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Termék</th>
+                        <th scope="col">Polc &amp; Szint</th>
+                        <th scope="col">Sarzsszám (Lot)</th>
+                        <th scope="col">Lejárat</th>
+                        <th scope="col">Mennyiség</th>
+                        <th scope="col">Státusz</th>
+                        <th scope="col" class="text-end">Műveletek</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="item : ${items}">
+                        <td>
+                            <div class="fw-bold font-monospace small text-primary" th:text="${item.productSku}">SKU-1092</div>
+                            <div class="fw-semibold text-dark" th:text="${item.productName}">Fékfolyadék DOT4</div>
+                            <span th:if="${item.requiredZoneType != null and item.requiredZoneType.name() == 'NORMAL'}"
+                                  class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Normál</span>
+                            <span th:if="${item.requiredZoneType != null and item.requiredZoneType.name() == 'CHILLED'}"
+                                  class="badge bg-info-subtle text-info border border-info-subtle">Hűtött</span>
+                            <span th:if="${item.requiredZoneType != null and item.requiredZoneType.name() == 'HAZARDOUS'}"
+                                  class="badge bg-danger-subtle text-danger border border-danger-subtle">Veszélyes</span>
+                        </td>
+                        <td>
+                            <div class="fw-bold font-monospace" th:text="${item.shelfCode}">A-01-1</div>
+                            <div class="small text-muted">
+                                <span th:text="${item.zoneCode}">Z-NORM-A</span>
+                                · <span class="badge bg-light text-dark border" th:text="|Szint ${item.tierLevel}|">Szint 0</span>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="font-monospace fw-semibold" th:text="${item.batchNumber}">LOT-44</span>
+                        </td>
+                        <td>
+                            <div th:if="${item.expirationDate != null}" class="font-monospace small" th:text="${item.expirationDate}">2026-12-31</div>
+                            <span class="badge"
+                                  th:classappend="${item.getExpiryBadgeClass(today)}"
+                                  th:text="${item.getExpiryLabel(today)}">Érvényes</span>
+                        </td>
+                        <td>
+                            <div class="fw-bold" th:text="|${item.quantity} db|">40 db</div>
+                            <div class="small text-muted">
+                                Elérhető: <span class="fw-semibold text-success" th:text="${item.availableQuantity}">30</span>
+                                <span th:if="${item.reservedQuantity > 0}" class="text-warning-emphasis" th:text="| · Foglalt: ${item.reservedQuantity}|"> · Foglalt: 10</span>
+                            </div>
+                        </td>
+                        <td>
+                            <span th:if="${item.status.name() == 'STORED'}" class="badge bg-success-subtle text-success">STORED</span>
+                            <span th:if="${item.status.name() == 'BLOCKED'}" class="badge bg-warning-subtle text-warning-emphasis">BLOCKED</span>
+                            <span th:if="${item.status.name() == 'DEPLETED'}" class="badge bg-secondary-subtle text-muted">DEPLETED</span>
+                        </td>
+                        <td class="text-end">
+                            <a th:if="${item.availableQuantity > 0}"
+                               th:href="@{/admin/scrap(inventoryId=${item.id})}"
+                               class="btn btn-outline-danger btn-sm"
+                               title="Selejtezés indítása">
+                                <i class="bi bi-trash3"></i>
+                            </a>
+                            <span th:unless="${item.availableQuantity > 0}" class="text-muted small">—</span>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(items)}">
+                        <td colspan="7" class="text-center py-5 text-muted">
+                            <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                            Nincs a szűrési feltételeknek megfelelő készlettétel.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

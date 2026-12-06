@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="hu" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(~{::main-body}, ~{::title})}">
+<head>
+    <title>Smart WMS - Új Bevételezés</title>
+</head>
+<body>
+<div th:fragment="main-body">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="fw-bold text-dark mb-0">Új Bevételezés (Inbound)</h3>
+            <p class="text-muted small mb-0">Áruátvétel rögzítése best-fit polcajánlással, sarzsszámmal és polcszinttel (FR-03, FR-04)</p>
+        </div>
+        <div>
+            <a th:href="@{/admin/inventory}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-left me-1"></i> Vissza a leltárhoz
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Best-fit polcajánlás panel -->
+        <div class="col-12 col-xl-5">
+            <div class="card border-0 shadow-sm rounded-3 p-4 h-100">
+                <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                    <i class="bi bi-magic me-1"></i> Intelligens Polcajánlás (Best-Fit)
+                </h5>
+                <p class="small text-muted">
+                    Válasszon terméket és mennyiséget a zónakövetelmény és szabad kapacitás alapján legjobban illeszkedő polcok listázásához.
+                </p>
+
+                <form th:action="@{/admin/inventory/new}" method="get" class="row g-2 mb-3">
+                    <div class="col-12">
+                        <label for="suggestProductId" class="form-label small fw-semibold">Termék</label>
+                        <select id="suggestProductId" name="productId" class="form-select form-select-sm" required>
+                            <option value="">-- Válasszon terméket --</option>
+                            <option th:each="p : ${products}"
+                                    th:value="${p.id}"
+                                    th:text="|${p.sku} - ${p.name} (${p.requiredZoneType})|"
+                                    th:selected="${p.id == inboundRequest.productId}">SKU-1092</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label for="suggestQuantity" class="form-label small fw-semibold">Mennyiség (db)</label>
+                        <input id="suggestQuantity"
+                               type="number"
+                               min="1"
+                               name="quantity"
+                               class="form-control form-control-sm"
+                               th:value="${inboundRequest.quantity > 0 ? inboundRequest.quantity : 1}"
+                               required>
+                    </div>
+                    <div class="col-6 d-flex align-items-end">
+                        <button type="submit" class="btn btn-outline-primary btn-sm w-100">
+                            <i class="bi bi-search me-1"></i> Polcajánlás kérése
+                        </button>
+                    </div>
+                </form>
+
+                <div th:if="${!#lists.isEmpty(shelfSuggestions)}" class="list-group list-group-flush">
+                    <div th:each="s, stat : ${shelfSuggestions}"
+                         class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                        <div>
+                            <span class="fw-bold font-monospace" th:text="${s.shelfCode}">A-02-1</span>
+                            <span th:if="${stat.first}" class="badge bg-success-subtle text-success ms-1">Ajánlott</span>
+                            <div class="small text-muted">
+                                Zóna: <span th:text="${s.zoneType}">NORMAL</span> ·
+                                Szabad: <span th:text="|${s.freeWeightKg} kg / ${s.freeVolumeM3} m³|">200 kg</span>
+                            </div>
+                        </div>
+                        <a th:href="@{/admin/inventory/new(productId=${inboundRequest.productId},quantity=${inboundRequest.quantity},shelfId=${s.shelfId})}"
+                           class="btn btn-sm btn-primary">
+                            Kiválaszt
+                        </a>
+                    </div>
+                </div>
+
+                <div th:if="${suggestionRequested and #lists.isEmpty(shelfSuggestions)}" class="alert alert-warning small mb-0">
+                    <i class="bi bi-exclamation-circle me-1"></i>
+                    Nem található megfelelő szabad kapacitású aktív polc a kiválasztott termékhez és mennyiséghez.
+                </div>
+            </div>
+        </div>
+
+        <!-- Bevételezési űrlap -->
+        <div class="col-12 col-xl-7">
+            <div class="card border-0 shadow-sm rounded-3 p-4">
+                <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                    <i class="bi bi-box-arrow-in-down me-1"></i> Bevételezési Adatok
+                </h5>
+
+                <div th:if="${errorMessage}" class="alert alert-danger mb-4" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                    <span th:text="${errorMessage}">Üzleti validációs hiba</span>
+                </div>
+
+                <div th:if="${#fields.hasErrors('${inboundRequest.*}')}" class="alert alert-danger mb-4" role="alert">
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-exclamation-triangle-fill fs-5 me-2"></i>
+                        <div>
+                            <strong>Kérjük, javítsa az űrlapon jelzett hibákat!</strong>
+                            <div class="small">Egy vagy több kötelező mező érvénytelen vagy hiányzik.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <form th:action="@{/admin/inventory/new}"
+                      th:object="${inboundRequest}"
+                      method="post"
+                      novalidate>
+
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label for="productId" class="form-label fw-semibold">
+                                Termék <span class="text-danger">*</span>
+                            </label>
+                            <select id="productId"
+                                    th:field="*{productId}"
+                                    class="form-select"
+                                    th:errorclass="is-invalid">
+                                <option value="">-- Válasszon terméket --</option>
+                                <option th:each="p : ${products}"
+                                        th:value="${p.id}"
+                                        th:text="|${p.sku} - ${p.name} (${p.requiredZoneType}${p.requiresExpiry ? ', lejárat kötelező' : ''})|">
+                                    SKU-1092
+                                </option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('productId')}" th:errors="*{productId}">
+                                Termék megadása kötelező.
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-8">
+                            <label for="shelfId" class="form-label fw-semibold">
+                                Célpolc <span class="text-danger">*</span>
+                            </label>
+                            <select id="shelfId"
+                                    th:field="*{shelfId}"
+                                    class="form-select"
+                                    th:errorclass="is-invalid">
+                                <option value="">-- Válasszon polcot --</option>
+                                <option th:each="s : ${shelves}"
+                                        th:value="${s.id}"
+                                        th:text="|${s.code} (${s.zoneCode}, max ${s.maxTiers} szint, ${s.currentWeightKg}/${s.maxWeightKg} kg)|">
+                                    A-01-1
+                                </option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('shelfId')}" th:errors="*{shelfId}">
+                                Polc megadása kötelező.
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-4">
+                            <label for="tierLevel" class="form-label fw-semibold">
+                                Polcszint (tierLevel) <span class="text-danger">*</span>
+                            </label>
+                            <input type="number"
+                                   id="tierLevel"
+                                   min="0"
+                                   th:field="*{tierLevel}"
+                                   class="form-control"
+                                   th:errorclass="is-invalid"
+                                   placeholder="0">
+                            <div class="form-text small">0 = alsó/földszint</div>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('tierLevel')}" th:errors="*{tierLevel}">
+                                A szint nem lehet negatív.
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="batchNumber" class="form-label fw-semibold">
+                                Sarzsszám (Batch / Lot) <span class="text-danger">*</span>
+                            </label>
+                            <input type="text"
+                                   id="batchNumber"
+                                   th:field="*{batchNumber}"
+                                   class="form-control font-monospace"
+                                   th:errorclass="is-invalid"
+                                   placeholder="pl. LOT-2026-12">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('batchNumber')}" th:errors="*{batchNumber}">
+                                Sarzsszám megadása kötelező.
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="expirationDate" class="form-label fw-semibold">
+                                Lejárati dátum (opcionális / FEFO)
+                            </label>
+                            <input type="date"
+                                   id="expirationDate"
+                                   th:field="*{expirationDate}"
+                                   class="form-control"
+                                   th:errorclass="is-invalid">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('expirationDate')}" th:errors="*{expirationDate}">
+                                Érvénytelen dátum.
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="quantity" class="form-label fw-semibold">
+                                Bevételezendő mennyiség (db) <span class="text-danger">*</span>
+                            </label>
+                            <input type="number"
+                                   id="quantity"
+                                   min="1"
+                                   th:field="*{quantity}"
+                                   class="form-control"
+                                   th:errorclass="is-invalid"
+                                   placeholder="10">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('quantity')}" th:errors="*{quantity}">
+                                A mennyiségnek pozitívnak kell lennie.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2 border-top pt-3 mt-4">
+                        <a th:href="@{/admin/inventory}" class="btn btn-outline-secondary">
+                            Mégse
+                        </a>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-check-lg me-1"></i> Bevételezés rögzítése
+                        </button>
+                    </div>
+
+                </form>
+            </div>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

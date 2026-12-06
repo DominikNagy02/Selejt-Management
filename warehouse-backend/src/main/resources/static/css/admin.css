@@ -57,6 +57,11 @@ body {
     transform: translateY(-2px);
 }
 
+.write-in-cell {
+    min-height: 28px;
+    background-color: #fcfcfd;
+}
+
 @media print {
     .sidebar,
     .no-print,
@@ -70,6 +75,23 @@ body {
     }
 
     body {
+        background-color: #fff !important;
+        font-size: 11px;
+    }
+
+    .print-sheet-card {
+        box-shadow: none !important;
+        border: none !important;
+        padding: 0 !important;
+    }
+
+    .print-sheet-table tr,
+    .print-signature-block {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .write-in-cell {
         background-color: #fff !important;
     }
 }
