@@ -1,10 +1,26 @@
 package hu.unideb.inf.backend.controller.web;
 
 import hu.unideb.inf.backend.service.facade.AdminViewFacade;
+import hu.unideb.inf.core.dto.ShelfRequest;
+import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.WarehouseRequest;
+import hu.unideb.inf.core.dto.WarehouseResponse;
+import hu.unideb.inf.core.dto.ZoneRequest;
+import hu.unideb.inf.core.dto.ZoneResponse;
+import hu.unideb.inf.core.enums.StorageType;
+import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.shared.schemas.ValidationConstants;
+import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 @RequestMapping("/admin/warehouses")
@@ -18,10 +34,250 @@ public class AdminWarehouseController {
 
     @GetMapping
     public String listWarehouses(Model model) {
-        model.addAttribute("activeMenu", "warehouses");
+        populateLayoutAttributes(model);
         model.addAttribute("warehouses", adminViewFacade.getWarehouseHierarchy());
+        return "admin/warehouses/list";
+    }
+
+    @GetMapping("/new")
+    public String showCreateWarehouseForm(Model model) {
+        populateLayoutAttributes(model);
+        model.addAttribute("warehouseRequest", new WarehouseRequest("", "", "", true));
+        model.addAttribute("isEdit", false);
+        model.addAttribute("warehouseId", null);
+        return "admin/warehouses/warehouse-form";
+    }
+
+    @PostMapping
+    public String createWarehouse(
+            @Valid @ModelAttribute("warehouseRequest") WarehouseRequest warehouseRequest,
+            BindingResult bindingResult,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            populateLayoutAttributes(model);
+            model.addAttribute("isEdit", false);
+            model.addAttribute("warehouseId", null);
+            return "admin/warehouses/warehouse-form";
+        }
+        adminViewFacade.createWarehouse(warehouseRequest);
+        redirectAttributes.addFlashAttribute("successMessage", "Raktár sikeresen rögzítve!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @GetMapping("/{id}/edit")
+    public String showEditWarehouseForm(@PathVariable("id") Long id, Model model) {
+        WarehouseResponse warehouse = adminViewFacade.getWarehouseById(id);
+        populateLayoutAttributes(model);
+        model.addAttribute("warehouseRequest", new WarehouseRequest(
+                warehouse.code(),
+                warehouse.name(),
+                warehouse.address(),
+                warehouse.active()
+        ));
+        model.addAttribute("isEdit", true);
+        model.addAttribute("warehouseId", id);
+        return "admin/warehouses/warehouse-form";
+    }
+
+    @PostMapping("/{id}")
+    public String updateWarehouse(
+            @PathVariable("id") Long id,
+            @Valid @ModelAttribute("warehouseRequest") WarehouseRequest warehouseRequest,
+            BindingResult bindingResult,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            populateLayoutAttributes(model);
+            model.addAttribute("isEdit", true);
+            model.addAttribute("warehouseId", id);
+            return "admin/warehouses/warehouse-form";
+        }
+        adminViewFacade.updateWarehouse(id, warehouseRequest);
+        redirectAttributes.addFlashAttribute("successMessage", "Raktár sikeresen módosítva!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @PostMapping("/{id}/toggle")
+    public String toggleWarehouseActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
+        WarehouseResponse updated = adminViewFacade.toggleWarehouseActive(id);
+        redirectAttributes.addFlashAttribute("successMessage",
+                updated.active() ? "Raktár sikeresen aktiválva!" : "Raktár sikeresen inaktiválva!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @GetMapping("/zones/new")
+    public String showCreateZoneForm(
+            @RequestParam(name = "warehouseId", required = false) Long warehouseId,
+            Model model) {
+        populateZoneFormAttributes(model, false, null);
+        model.addAttribute("zoneRequest", new ZoneRequest(warehouseId, "", "", ZoneType.NORMAL, true));
+        return "admin/warehouses/zone-form";
+    }
+
+    @PostMapping("/zones")
+    public String createZone(
+            @Valid @ModelAttribute("zoneRequest") ZoneRequest zoneRequest,
+            BindingResult bindingResult,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            populateZoneFormAttributes(model, false, null);
+            return "admin/warehouses/zone-form";
+        }
+        adminViewFacade.createZone(zoneRequest);
+        redirectAttributes.addFlashAttribute("successMessage", "Tárolózóna sikeresen rögzítve!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @GetMapping("/zones/{id}/edit")
+    public String showEditZoneForm(@PathVariable("id") Long id, Model model) {
+        ZoneResponse zone = adminViewFacade.getZoneById(id);
+        populateZoneFormAttributes(model, true, id);
+        model.addAttribute("zoneRequest", new ZoneRequest(
+                zone.warehouseId(),
+                zone.code(),
+                zone.name(),
+                zone.zoneType(),
+                zone.active()
+        ));
+        return "admin/warehouses/zone-form";
+    }
+
+    @PostMapping("/zones/{id}")
+    public String updateZone(
+            @PathVariable("id") Long id,
+            @Valid @ModelAttribute("zoneRequest") ZoneRequest zoneRequest,
+            BindingResult bindingResult,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            populateZoneFormAttributes(model, true, id);
+            return "admin/warehouses/zone-form";
+        }
+        adminViewFacade.updateZone(id, zoneRequest);
+        redirectAttributes.addFlashAttribute("successMessage", "Tárolózóna sikeresen módosítva!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @PostMapping("/zones/{id}/toggle")
+    public String toggleZoneActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
+        ZoneResponse updated = adminViewFacade.toggleZoneActive(id);
+        redirectAttributes.addFlashAttribute("successMessage",
+                updated.active() ? "Tárolózóna sikeresen aktiválva!" : "Tárolózóna sikeresen inaktiválva!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @GetMapping("/shelves/new")
+    public String showCreateShelfForm(
+            @RequestParam(name = "zoneId", required = false) Long zoneId,
+            Model model) {
+        populateShelfFormAttributes(model, false, null);
+        model.addAttribute("shelfRequest", new ShelfRequest(
+                zoneId,
+                "",
+                StorageType.RACK,
+                ValidationConstants.MIN_TIERS,
+                null,
+                null,
+                true
+        ));
+        return "admin/warehouses/shelf-form";
+    }
+
+    @PostMapping("/shelves")
+    public String createShelf(
+            @Valid @ModelAttribute("shelfRequest") ShelfRequest shelfRequest,
+            BindingResult bindingResult,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            populateShelfFormAttributes(model, false, null);
+            return "admin/warehouses/shelf-form";
+        }
+        adminViewFacade.createShelf(shelfRequest);
+        redirectAttributes.addFlashAttribute("successMessage", "Polc sikeresen rögzítve!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @GetMapping("/shelves/{id}/edit")
+    public String showEditShelfForm(@PathVariable("id") Long id, Model model) {
+        ShelfResponse shelf = adminViewFacade.getShelfById(id);
+        populateShelfFormAttributes(model, true, id);
+        model.addAttribute("shelfRequest", new ShelfRequest(
+                shelf.zoneId(),
+                shelf.code(),
+                shelf.storageType(),
+                shelf.maxTiers(),
+                shelf.maxWeightKg(),
+                shelf.maxVolumeM3(),
+                shelf.active()
+        ));
+        return "admin/warehouses/shelf-form";
+    }
+
+    @PostMapping("/shelves/{id}")
+    public String updateShelf(
+            @PathVariable("id") Long id,
+            @Valid @ModelAttribute("shelfRequest") ShelfRequest shelfRequest,
+            BindingResult bindingResult,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        ShelfResponse existing = adminViewFacade.getShelfById(id);
+        if (!bindingResult.hasFieldErrors("maxWeightKg")
+                && shelfRequest.maxWeightKg() != null
+                && shelfRequest.maxWeightKg().compareTo(existing.currentWeightKg()) < 0) {
+            bindingResult.rejectValue(
+                    "maxWeightKg",
+                    "capacity.belowCurrentWeight",
+                    "A maximális súly nem csökkenthető a jelenlegi terhelés (" + existing.currentWeightKg() + " kg) alá."
+            );
+        }
+        if (!bindingResult.hasFieldErrors("maxVolumeM3")
+                && shelfRequest.maxVolumeM3() != null
+                && shelfRequest.maxVolumeM3().compareTo(existing.currentVolumeM3()) < 0) {
+            bindingResult.rejectValue(
+                    "maxVolumeM3",
+                    "capacity.belowCurrentVolume",
+                    "A maximális térfogat nem csökkenthető a jelenlegi terhelés (" + existing.currentVolumeM3() + " m³) alá."
+            );
+        }
+        if (bindingResult.hasErrors()) {
+            populateShelfFormAttributes(model, true, id);
+            return "admin/warehouses/shelf-form";
+        }
+        adminViewFacade.updateShelf(id, shelfRequest);
+        redirectAttributes.addFlashAttribute("successMessage", "Polc sikeresen módosítva!");
+        return "redirect:/admin/warehouses";
+    }
+
+    @PostMapping("/shelves/{id}/toggle")
+    public String toggleShelfActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
+        ShelfResponse updated = adminViewFacade.toggleShelfActive(id);
+        redirectAttributes.addFlashAttribute("successMessage",
+                updated.active() ? "Polc sikeresen aktiválva!" : "Polc sikeresen inaktiválva!");
+        return "redirect:/admin/warehouses";
+    }
+
+    private void populateLayoutAttributes(Model model) {
+        model.addAttribute("activeMenu", "warehouses");
         model.addAttribute("currentUsername", adminViewFacade.getCurrentUsername());
         model.addAttribute("currentUserRole", adminViewFacade.getCurrentUserRole());
-        return "admin/warehouses/list";
+    }
+
+    private void populateZoneFormAttributes(Model model, boolean isEdit, Long zoneId) {
+        populateLayoutAttributes(model);
+        model.addAttribute("warehouses", adminViewFacade.getWarehouses());
+        model.addAttribute("zoneTypes", ZoneType.values());
+        model.addAttribute("isEdit", isEdit);
+        model.addAttribute("zoneId", zoneId);
+    }
+
+    private void populateShelfFormAttributes(Model model, boolean isEdit, Long shelfId) {
+        populateLayoutAttributes(model);
+        model.addAttribute("zones", adminViewFacade.getZones());
+        model.addAttribute("storageTypes", StorageType.values());
+        model.addAttribute("isEdit", isEdit);
+        model.addAttribute("shelfId", shelfId);
     }
 }

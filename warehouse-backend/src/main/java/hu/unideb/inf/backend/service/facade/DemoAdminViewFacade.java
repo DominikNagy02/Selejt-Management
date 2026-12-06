@@ -7,8 +7,11 @@ import hu.unideb.inf.backend.service.facade.dto.ZoneHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.WarehouseRequest;
 import hu.unideb.inf.core.dto.WarehouseResponse;
+import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
@@ -179,6 +182,9 @@ public class DemoAdminViewFacade implements AdminViewFacade {
     ));
 
     private final AtomicLong nextId = new AtomicLong(5L);
+    private final AtomicLong nextWarehouseId = new AtomicLong(3L);
+    private final AtomicLong nextZoneId = new AtomicLong(5L);
+    private final AtomicLong nextShelfId = new AtomicLong(7L);
 
     @Override
     public int getTotalProducts() {
@@ -306,5 +312,242 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                                 .toList()
                 ))
                 .toList();
+    }
+
+    @Override
+    public List<WarehouseResponse> getWarehouses() {
+        return List.copyOf(warehouses);
+    }
+
+    @Override
+    public WarehouseResponse getWarehouseById(Long id) {
+        return warehouses.stream()
+                .filter(w -> w.id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> ResourceNotFoundException.of("Warehouse", id));
+    }
+
+    @Override
+    public WarehouseResponse createWarehouse(WarehouseRequest request) {
+        Instant now = Instant.now();
+        WarehouseResponse created = new WarehouseResponse(
+                nextWarehouseId.getAndIncrement(),
+                request.code(),
+                request.name(),
+                request.address(),
+                request.active() != null ? request.active() : true,
+                now,
+                now
+        );
+        warehouses.add(created);
+        return created;
+    }
+
+    @Override
+    public WarehouseResponse updateWarehouse(Long id, WarehouseRequest request) {
+        for (int i = 0; i < warehouses.size(); i++) {
+            WarehouseResponse existing = warehouses.get(i);
+            if (existing.id().equals(id)) {
+                WarehouseResponse updated = new WarehouseResponse(
+                        id,
+                        request.code(),
+                        request.name(),
+                        request.address(),
+                        request.active() != null ? request.active() : existing.active(),
+                        existing.createdAt(),
+                        Instant.now()
+                );
+                warehouses.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Warehouse", id);
+    }
+
+    @Override
+    public WarehouseResponse toggleWarehouseActive(Long id) {
+        for (int i = 0; i < warehouses.size(); i++) {
+            WarehouseResponse existing = warehouses.get(i);
+            if (existing.id().equals(id)) {
+                WarehouseResponse updated = new WarehouseResponse(
+                        existing.id(),
+                        existing.code(),
+                        existing.name(),
+                        existing.address(),
+                        !existing.active(),
+                        existing.createdAt(),
+                        Instant.now()
+                );
+                warehouses.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Warehouse", id);
+    }
+
+    @Override
+    public List<ZoneResponse> getZones() {
+        return List.copyOf(zones);
+    }
+
+    @Override
+    public ZoneResponse getZoneById(Long id) {
+        return zones.stream()
+                .filter(z -> z.id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> ResourceNotFoundException.of("Zone", id));
+    }
+
+    @Override
+    public ZoneResponse createZone(ZoneRequest request) {
+        getWarehouseById(request.warehouseId());
+        Instant now = Instant.now();
+        ZoneResponse created = new ZoneResponse(
+                nextZoneId.getAndIncrement(),
+                request.warehouseId(),
+                request.code(),
+                request.name(),
+                request.zoneType(),
+                request.active() != null ? request.active() : true,
+                now,
+                now
+        );
+        zones.add(created);
+        return created;
+    }
+
+    @Override
+    public ZoneResponse updateZone(Long id, ZoneRequest request) {
+        getWarehouseById(request.warehouseId());
+        for (int i = 0; i < zones.size(); i++) {
+            ZoneResponse existing = zones.get(i);
+            if (existing.id().equals(id)) {
+                ZoneResponse updated = new ZoneResponse(
+                        id,
+                        request.warehouseId(),
+                        request.code(),
+                        request.name(),
+                        request.zoneType(),
+                        request.active() != null ? request.active() : existing.active(),
+                        existing.createdAt(),
+                        Instant.now()
+                );
+                zones.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Zone", id);
+    }
+
+    @Override
+    public ZoneResponse toggleZoneActive(Long id) {
+        for (int i = 0; i < zones.size(); i++) {
+            ZoneResponse existing = zones.get(i);
+            if (existing.id().equals(id)) {
+                ZoneResponse updated = new ZoneResponse(
+                        existing.id(),
+                        existing.warehouseId(),
+                        existing.code(),
+                        existing.name(),
+                        existing.zoneType(),
+                        !existing.active(),
+                        existing.createdAt(),
+                        Instant.now()
+                );
+                zones.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Zone", id);
+    }
+
+    @Override
+    public ShelfResponse getShelfById(Long id) {
+        return shelves.stream()
+                .filter(s -> s.id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> ResourceNotFoundException.of("Shelf", id));
+    }
+
+    @Override
+    public ShelfResponse createShelf(ShelfRequest request) {
+        ZoneResponse zone = getZoneById(request.zoneId());
+        Instant now = Instant.now();
+        ShelfResponse created = new ShelfResponse(
+                nextShelfId.getAndIncrement(),
+                zone.id(),
+                zone.code(),
+                request.code(),
+                request.storageType(),
+                request.maxTiers(),
+                request.maxWeightKg(),
+                request.maxVolumeM3(),
+                BigDecimal.ZERO.setScale(3),
+                BigDecimal.ZERO.setScale(6),
+                request.active() != null ? request.active() : true,
+                now,
+                now
+        );
+        shelves.add(created);
+        return created;
+    }
+
+    @Override
+    public ShelfResponse updateShelf(Long id, ShelfRequest request) {
+        ZoneResponse zone = getZoneById(request.zoneId());
+        for (int i = 0; i < shelves.size(); i++) {
+            ShelfResponse existing = shelves.get(i);
+            if (existing.id().equals(id)) {
+                if (request.maxWeightKg().compareTo(existing.currentWeightKg()) < 0
+                        || request.maxVolumeM3().compareTo(existing.currentVolumeM3()) < 0) {
+                    throw new IllegalArgumentException("A maximális kapacitás nem csökkenthető a jelenlegi terhelés alá.");
+                }
+                ShelfResponse updated = new ShelfResponse(
+                        id,
+                        zone.id(),
+                        zone.code(),
+                        request.code(),
+                        request.storageType(),
+                        request.maxTiers(),
+                        request.maxWeightKg(),
+                        request.maxVolumeM3(),
+                        existing.currentWeightKg(),
+                        existing.currentVolumeM3(),
+                        request.active() != null ? request.active() : existing.active(),
+                        existing.createdAt(),
+                        Instant.now()
+                );
+                shelves.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Shelf", id);
+    }
+
+    @Override
+    public ShelfResponse toggleShelfActive(Long id) {
+        for (int i = 0; i < shelves.size(); i++) {
+            ShelfResponse existing = shelves.get(i);
+            if (existing.id().equals(id)) {
+                ShelfResponse updated = new ShelfResponse(
+                        existing.id(),
+                        existing.zoneId(),
+                        existing.zoneCode(),
+                        existing.code(),
+                        existing.storageType(),
+                        existing.maxTiers(),
+                        existing.maxWeightKg(),
+                        existing.maxVolumeM3(),
+                        existing.currentWeightKg(),
+                        existing.currentVolumeM3(),
+                        !existing.active(),
+                        existing.createdAt(),
+                        Instant.now()
+                );
+                shelves.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Shelf", id);
     }
 }

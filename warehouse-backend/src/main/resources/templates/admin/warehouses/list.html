@@ -28,6 +28,15 @@
             <span class="badge bg-success-subtle text-success border border-success-subtle">&lt;70% Normál</span>
             <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">70–90% Magas</span>
             <span class="badge bg-danger-subtle text-danger border border-danger-subtle">&gt;90% Kritikus</span>
+            <a th:href="@{/admin/warehouses/new}" class="btn btn-outline-primary btn-sm ms-2">
+                <i class="bi bi-building-add me-1"></i> Új Raktár
+            </a>
+            <a th:href="@{/admin/warehouses/zones/new}" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-plus-square me-1"></i> Új Zóna
+            </a>
+            <a th:href="@{/admin/warehouses/shelves/new}" class="btn btn-primary btn-sm">
+                <i class="bi bi-plus-lg me-1"></i> Új Polc
+            </a>
         </div>
     </div>
 
@@ -53,9 +62,26 @@
                            th:text="${wh.warehouse.address}">4030 Debrecen, Logisztikai park 12.</small>
                 </div>
             </div>
-            <div class="d-flex align-items-center gap-2 text-muted small">
+            <div class="d-flex flex-wrap align-items-center gap-2">
                 <span class="badge bg-light text-dark border" th:text="|${wh.zoneCount} zóna|">3 zóna</span>
                 <span class="badge bg-light text-dark border" th:text="|${wh.shelfCount} polc|">5 polc</span>
+                <a th:href="@{/admin/warehouses/zones/new(warehouseId=${wh.warehouse.id})}"
+                   class="btn btn-outline-primary btn-sm"
+                   title="Új zóna ebben a raktárban">
+                    <i class="bi bi-plus-lg me-1"></i> Zóna
+                </a>
+                <a th:href="@{/admin/warehouses/{id}/edit(id=${wh.warehouse.id})}"
+                   class="btn btn-outline-secondary btn-sm"
+                   title="Raktár szerkesztése">
+                    <i class="bi bi-pencil"></i>
+                </a>
+                <form th:action="@{/admin/warehouses/{id}/toggle(id=${wh.warehouse.id})}" method="post" class="d-inline">
+                    <button type="submit"
+                            th:class="${wh.warehouse.active} ? 'btn btn-outline-warning btn-sm' : 'btn btn-outline-success btn-sm'"
+                            th:title="${wh.warehouse.active} ? 'Raktár inaktiválása' : 'Raktár aktiválása'">
+                        <i th:class="${wh.warehouse.active} ? 'bi bi-pause-circle' : 'bi bi-play-circle'"></i>
+                    </button>
+                </form>
             </div>
         </div>
 
@@ -87,7 +113,26 @@
                         <span th:if="${z.zone.active}" class="badge bg-success-subtle text-success">Aktív</span>
                         <span th:unless="${z.zone.active}" class="badge bg-secondary-subtle text-muted">Inaktív</span>
                     </div>
-                    <span class="text-muted small" th:text="|${z.shelfCount} polc|">2 polc</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="text-muted small me-1" th:text="|${z.shelfCount} polc|">2 polc</span>
+                        <a th:href="@{/admin/warehouses/shelves/new(zoneId=${z.zone.id})}"
+                           class="btn btn-outline-primary btn-sm"
+                           title="Új polc ebben a zónában">
+                            <i class="bi bi-plus-lg me-1"></i> Polc
+                        </a>
+                        <a th:href="@{/admin/warehouses/zones/{id}/edit(id=${z.zone.id})}"
+                           class="btn btn-outline-secondary btn-sm"
+                           title="Zóna szerkesztése">
+                            <i class="bi bi-pencil"></i>
+                        </a>
+                        <form th:action="@{/admin/warehouses/zones/{id}/toggle(id=${z.zone.id})}" method="post" class="d-inline">
+                            <button type="submit"
+                                    th:class="${z.zone.active} ? 'btn btn-outline-warning btn-sm' : 'btn btn-outline-success btn-sm'"
+                                    th:title="${z.zone.active} ? 'Zóna inaktiválása' : 'Zóna aktiválása'">
+                                <i th:class="${z.zone.active} ? 'bi bi-pause-circle' : 'bi bi-play-circle'"></i>
+                            </button>
+                        </form>
+                    </div>
                 </div>
 
                 <div class="table-responsive">
@@ -101,6 +146,7 @@
                                 <th scope="col">Térfogat (m³)</th>
                                 <th scope="col" style="min-width: 210px;">Telítettség</th>
                                 <th scope="col">Státusz</th>
+                                <th scope="col" class="text-end">Műveletek</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -148,9 +194,23 @@
                                     <span th:if="${s.shelf.active}" class="badge bg-success-subtle text-success">Aktív</span>
                                     <span th:unless="${s.shelf.active}" class="badge bg-secondary-subtle text-muted">Inaktív</span>
                                 </td>
+                                <td class="text-end text-nowrap">
+                                    <a th:href="@{/admin/warehouses/shelves/{id}/edit(id=${s.shelf.id})}"
+                                       class="btn btn-outline-secondary btn-sm"
+                                       title="Polc szerkesztése">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                    <form th:action="@{/admin/warehouses/shelves/{id}/toggle(id=${s.shelf.id})}" method="post" class="d-inline">
+                                        <button type="submit"
+                                                th:class="${s.shelf.active} ? 'btn btn-outline-warning btn-sm' : 'btn btn-outline-success btn-sm'"
+                                                th:title="${s.shelf.active} ? 'Inaktiválás' : 'Aktiválás'">
+                                            <i th:class="${s.shelf.active} ? 'bi bi-pause-circle' : 'bi bi-play-circle'"></i>
+                                        </button>
+                                    </form>
+                                </td>
                             </tr>
                             <tr th:if="${#lists.isEmpty(z.shelves)}">
-                                <td colspan="7" class="text-center py-3 text-muted small">
+                                <td colspan="8" class="text-center py-3 text-muted small">
                                     Ebben a zónában még nincs polc rögzítve.
                                 </td>
                             </tr>
