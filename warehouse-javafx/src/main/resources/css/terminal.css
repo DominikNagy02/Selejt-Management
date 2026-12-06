@@ -115,3 +115,21 @@
     -fx-padding: 8 12 8 12;
     -fx-font-weight: bold;
 }
+
+.list-cell {
+    -fx-background-color: #0f172a;
+    -fx-text-fill: #f0f4f8;
+    -fx-padding: 8 10 8 10;
+}
+
+.list-cell:filled:selected,
+.list-cell:filled:selected:focused {
+    -fx-background-color: #1d4ed8;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.date-picker .text-field {
+    -fx-background-color: #0f172a;
+    -fx-text-fill: #ffffff;
+}
