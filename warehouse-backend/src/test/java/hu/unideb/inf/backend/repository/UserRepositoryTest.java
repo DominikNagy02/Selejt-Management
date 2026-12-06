@@ -1,0 +1,150 @@
+package hu.unideb.inf.backend.repository;
+
+import hu.unideb.inf.backend.model.entity.UserEntity;
+import hu.unideb.inf.core.enums.Role;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@DataJpaTest
+@ActiveProfiles("test")
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+class UserRepositoryTest {
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Test
+    @DisplayName("Felhasználó mentése, lekérdezése és @Version növekedése")
+    void persistQueryAndUpdateUser() {
+        UserEntity admin = new UserEntity("c5_admin", "$2a$10$hash1", "Admin Béla", Role.ADMIN, true);
+        UserEntity inactiveWorker = new UserEntity("c5_inactive", "$2a$10$hash2", "Inaktív János", Role.WORKER, false);
+        List<UserEntity> saved = userRepository.saveAllAndFlush(List.of(admin, inactiveWorker));
+        UserEntity savedAdmin = saved.get(0);
+
+        assertNotNull(savedAdmin.getId());
+        assertNotNull(savedAdmin.getCreatedAt());
+        assertNotNull(savedAdmin.getUpdatedAt());
+        assertEquals(0L, savedAdmin.getVersion());
+
+        Optional<UserEntity> found = userRepository.findByUsername("c5_admin");
+        assertTrue(found.isPresent());
+        assertEquals(Role.ADMIN, found.get().getRole());
+        assertTrue(userRepository.existsByUsername("c5_admin"));
+        assertFalse(userRepository.existsByUsername("missing_user"));
+
+        List<UserEntity> activeUsers = userRepository.findAllByActiveTrue();
+        assertTrue(activeUsers.stream().anyMatch(u -> "c5_admin".equals(u.getUsername())));
+        assertFalse(activeUsers.stream().anyMatch(u -> "c5_inactive".equals(u.getUsername())));
+
+        List<UserEntity> admins = userRepository.findByRole(Role.ADMIN);
+        assertTrue(admins.stream().anyMatch(u -> "c5_admin".equals(u.getUsername())));
+
+        savedAdmin.setFullName("Admin Béla Módosított");
+        UserEntity updated = userRepository.saveAndFlush(savedAdmin);
+        assertEquals(1L, updated.getVersion());
+    }
+
+    @Test
+    @DisplayName("Felhasználónév egyediségi kényszer ellenőrzése")
+    void uniqueUsernameConstraintEnforced() {
+        userRepository.saveAndFlush(new UserEntity("dup_user", "$2a$10$hash1", "Első", Role.DISPATCHER, true));
+
+        UserEntity duplicate = new UserEntity("dup_user", "$2a$10$hash2", "Második", Role.WORKER, true);
+        assertThrows(DataIntegrityViolationException.class, () -> userRepository.saveAndFlush(duplicate));
+    }
+
+    @Test
+    @DisplayName("UserEntity getters, setters, equals, hashCode és toString ellenőrzése")
+    void userEntityMethods() {
+        UserEntity u1 = new UserEntity();
+        u1.setId(1L);
+        u1.setUsername("tester");
+        u1.setPasswordHash("$2a$10$secret");
+        u1.setFullName("Teszt Elek");
+        u1.setRole(Role.DISPATCHER);
+        u1.setActive(true);
+        u1.setVersion(2L);
+        Instant now = Instant.now();
+        u1.setCreatedAt(now);
+        u1.setUpdatedAt(now);
+
+        assertEquals(1L, u1.getId());
+        assertEquals("tester", u1.getUsername());
+        assertEquals("$2a$10$secret", u1.getPasswordHash());
+        assertEquals("Teszt Elek", u1.getFullName());
+        assertEquals(Role.DISPATCHER, u1.getRole());
+        assertTrue(u1.isActive());
+        assertEquals(2L, u1.getVersion());
+        assertEquals(now, u1.getCreatedAt());
+        assertEquals(now, u1.getUpdatedAt());
+
+        UserEntity u2 = new UserEntity("tester", "$2a$10$other", "Más", Role.ADMIN, false);
+        UserEntity u3 = new UserEntity("other_user", "$2a$10$other", "Más", Role.ADMIN, false);
+
+        assertEquals(u1, u1);
+        assertEquals(u1, u2);
+        assertNotEquals(u1, u3);
+        assertNotEquals(u1, null);
+        assertNotEquals(u1, "string");
+        assertEquals(u1.hashCode(), u2.hashCode());
+        assertTrue(u1.toString().contains("tester"));
+        assertFalse(u1.toString().contains("$2a$10$secret"));
+
+        u1.onCreate();
+        u1.onUpdate();
+    }
+
+    @Test
+    @DisplayName("V6 dev seed szkript érvényessége és demó jelszavak BCrypt egyezése")
+    void devSeedMigrationRunsCleanlyAndHasValidBcryptPasswords() throws Exception {
+        String url = "jdbc:h2:mem:seed_verify_db;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        Flyway flyway = Flyway.configure()
+                .dataSource(url, "sa", "")
+                .locations("classpath:db/migration", "classpath:db/seed")
+                .load();
+
+        var result = flyway.migrate();
+        assertEquals(6, result.migrationsExecuted);
+
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(10);
+        try (Connection conn = DriverManager.getConnection(url, "sa", "");
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT username, password_hash FROM users")) {
+            int count = 0;
+            while (rs.next()) {
+                count++;
+                String username = rs.getString("username");
+                String hash = rs.getString("password_hash");
+                switch (username) {
+                    case "admin" -> assertTrue(encoder.matches("Admin123!", hash));
+                    case "dispatcher" -> assertTrue(encoder.matches("Dispatcher123!", hash));
+                    case "worker" -> assertTrue(encoder.matches("Worker123!", hash));
+                    default -> throw new AssertionError("Unexpected seeded user: " + username);
+                }
+            }
+            assertEquals(3, count);
+        }
+    }
+}
