@@ -1,7 +1,9 @@
 package hu.unideb.inf.javafx;
 
+import hu.unideb.inf.javafx.controller.InboundController;
 import hu.unideb.inf.javafx.controller.LoginController;
 import hu.unideb.inf.javafx.controller.TerminalShellController;
+import hu.unideb.inf.javafx.model.InboundPresenter;
 import hu.unideb.inf.javafx.model.LoginPresenter;
 import hu.unideb.inf.javafx.service.HttpWmsTerminalApi;
 import hu.unideb.inf.javafx.service.MockWmsTerminalApi;
@@ -17,10 +19,13 @@ import java.io.IOException;
 
 public class TerminalApplication extends Application {
 
+    private static final String DEMO_BARCODE = "5991234567890";
+
     private final TerminalSession session = new TerminalSession();
     private final MockWmsTerminalApi mockApi = new MockWmsTerminalApi();
     private final HttpWmsTerminalApi httpApi = new HttpWmsTerminalApi(session);
     private boolean demoMode = true;
+    private InboundController activeInboundController;
 
     @Override
     public void start(Stage stage) throws IOException {
@@ -36,17 +41,28 @@ public class TerminalApplication extends Application {
 
         shell.setActionHandler(action -> {
             switch (action) {
-                case LOGOUT -> {
-                    session.clear();
-                    shell.updateSession(session);
-                    shell.setStatusMessage("Kijelentkezve");
-                    try {
-                        showLogin(shell);
-                    } catch (IOException e) {
-                        shell.setStatusMessage("Hiba a belépő képernyő betöltésekor");
+                case OPEN_INBOUND -> {
+                    if (!session.isAuthenticated()) {
+                        shell.setStatusMessage("A bevételezéshez előbb jelentkezz be!");
+                        return;
+                    }
+                    openInboundSafe(shell);
+                }
+                case SIMULATE_SCAN -> {
+                    if (activeInboundController != null) {
+                        activeInboundController.handleSimulatedScan(DEMO_BARCODE);
+                    } else {
+                        shell.setStatusMessage("Szkenner szimuláció csak aktív műveleti képernyőn elérhető.");
                     }
                 }
-                default -> shell.setStatusMessage("Művelet: " + action.name());
+                case LOGOUT -> {
+                    session.clear();
+                    activeInboundController = null;
+                    shell.updateSession(session);
+                    shell.setStatusMessage("Kijelentkezve");
+                    showLoginSafe(shell);
+                }
+                default -> shell.setStatusMessage("Művelet: " + action.name() + " (következő mérföldkő)");
             }
         });
 
@@ -58,6 +74,7 @@ public class TerminalApplication extends Application {
     }
 
     private void showLogin(TerminalShellController shell) throws IOException {
+        activeInboundController = null;
         FXMLLoader loginLoader = new FXMLLoader(
                 TerminalApplication.class.getResource("/fxml/login-view.fxml")
         );
@@ -71,6 +88,7 @@ public class TerminalApplication extends Application {
                 () -> {
                     shell.updateSession(session);
                     shell.setStatusMessage("Bejelentkezve: " + session.getUsername());
+                    openInboundSafe(shell);
                 },
                 isDemo -> {
                     this.demoMode = isDemo;
@@ -79,6 +97,34 @@ public class TerminalApplication extends Application {
                 }
         );
         shell.setContent(loginView);
+    }
+
+    private void showInbound(TerminalShellController shell) throws IOException {
+        FXMLLoader loader = new FXMLLoader(
+                TerminalApplication.class.getResource("/fxml/inbound-view.fxml")
+        );
+        Node view = loader.load();
+        InboundController controller = loader.getController();
+        controller.init(new InboundPresenter(activeApi()), shell::setStatusMessage);
+        this.activeInboundController = controller;
+        shell.setContent(view);
+        shell.setStatusMessage("Bevételezés aktív");
+    }
+
+    private void showLoginSafe(TerminalShellController shell) {
+        try {
+            showLogin(shell);
+        } catch (IOException e) {
+            shell.setStatusMessage("Hiba a belépő képernyő betöltésekor");
+        }
+    }
+
+    private void openInboundSafe(TerminalShellController shell) {
+        try {
+            showInbound(shell);
+        } catch (IOException e) {
+            shell.setStatusMessage("Hiba a bevételezés képernyő betöltésekor");
+        }
     }
 
     private WmsTerminalApi activeApi() {
