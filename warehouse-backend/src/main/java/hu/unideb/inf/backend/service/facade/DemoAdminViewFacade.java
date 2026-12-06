@@ -15,12 +15,15 @@ import hu.unideb.inf.core.dto.ScrapRequest;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
 import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
+import hu.unideb.inf.core.dto.UserCreateRequest;
+import hu.unideb.inf.core.dto.UserResponse;
 import hu.unideb.inf.core.dto.WarehouseRequest;
 import hu.unideb.inf.core.dto.WarehouseResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
 import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.enums.MovementType;
+import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
@@ -236,12 +239,32 @@ public class DemoAdminViewFacade implements AdminViewFacade {
             )
     ));
 
+    private final List<UserResponse> users = new CopyOnWriteArrayList<>(List.of(
+            new UserResponse(
+                    1L, "admin", "Rendszer Adminisztrátor", Role.ADMIN, true,
+                    Instant.parse("2026-10-01T08:00:00Z"), Instant.parse("2026-10-01T08:00:00Z")
+            ),
+            new UserResponse(
+                    2L, "dispatcher", "Központi Diszpécser", Role.DISPATCHER, true,
+                    Instant.parse("2026-10-01T08:15:00Z"), Instant.parse("2026-10-01T08:15:00Z")
+            ),
+            new UserResponse(
+                    3L, "worker", "Raktári Operátor", Role.WORKER, true,
+                    Instant.parse("2026-10-01T08:30:00Z"), Instant.parse("2026-10-01T08:30:00Z")
+            ),
+            new UserResponse(
+                    4L, "former.worker", "Korábbi Operátor", Role.WORKER, false,
+                    Instant.parse("2026-09-15T09:00:00Z"), Instant.parse("2026-10-05T16:00:00Z")
+            )
+    ));
+
     private final AtomicLong nextId = new AtomicLong(5L);
     private final AtomicLong nextWarehouseId = new AtomicLong(3L);
     private final AtomicLong nextZoneId = new AtomicLong(5L);
     private final AtomicLong nextShelfId = new AtomicLong(7L);
     private final AtomicLong nextInventoryId = new AtomicLong(5L);
     private final AtomicLong nextAuditId = new AtomicLong(7L);
+    private final AtomicLong nextUserId = new AtomicLong(5L);
 
     public DemoAdminViewFacade() {
         this(Clock.systemDefaultZone());
@@ -910,6 +933,54 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                 .sorted(Comparator.comparing(AuditLogResponse::createdAt).reversed()
                         .thenComparing(Comparator.comparing(AuditLogResponse::id).reversed()))
                 .toList();
+    }
+
+    @Override
+    public List<UserResponse> getUsers() {
+        return List.copyOf(users);
+    }
+
+    @Override
+    public UserResponse createUser(UserCreateRequest request) {
+        String trimmedUsername = request.username().trim();
+        boolean duplicate = users.stream()
+                .anyMatch(existing -> existing.username().equalsIgnoreCase(trimmedUsername));
+        if (duplicate) {
+            throw new IllegalArgumentException("A felhasználónév már foglalt: " + trimmedUsername);
+        }
+        Instant now = Instant.now(clock);
+        UserResponse created = new UserResponse(
+                nextUserId.getAndIncrement(),
+                trimmedUsername,
+                request.fullName().trim(),
+                request.role(),
+                request.active() != null ? request.active() : true,
+                now,
+                now
+        );
+        users.add(created);
+        return created;
+    }
+
+    @Override
+    public UserResponse toggleUserActive(Long id) {
+        for (int i = 0; i < users.size(); i++) {
+            UserResponse existing = users.get(i);
+            if (existing.id().equals(id)) {
+                UserResponse updated = new UserResponse(
+                        existing.id(),
+                        existing.username(),
+                        existing.fullName(),
+                        existing.role(),
+                        !existing.active(),
+                        existing.createdAt(),
+                        Instant.now(clock)
+                );
+                users.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("User", id);
     }
 
     private void recordInboundAudit(InventoryViewDto item, int addedQuantity, Instant now) {
