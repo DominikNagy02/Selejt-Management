@@ -1,6 +1,7 @@
 package hu.unideb.inf.backend.service.facade;
 
 import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
+import hu.unideb.inf.backend.service.facade.dto.WarehouseHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
@@ -33,4 +34,6 @@ public interface AdminViewFacade {
     ProductResponse createProduct(ProductRequest request);
 
     ProductResponse updateProduct(Long id, ProductRequest request);
+
+    List<WarehouseHierarchyDto> getWarehouseHierarchy();
 }

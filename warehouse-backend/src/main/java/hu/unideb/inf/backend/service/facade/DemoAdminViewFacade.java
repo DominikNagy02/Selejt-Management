@@ -1,9 +1,16 @@
 package hu.unideb.inf.backend.service.facade;
 
+import hu.unideb.inf.backend.service.facade.dto.ShelfViewDto;
 import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
+import hu.unideb.inf.backend.service.facade.dto.WarehouseHierarchyDto;
+import hu.unideb.inf.backend.service.facade.dto.ZoneHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.WarehouseResponse;
+import hu.unideb.inf.core.dto.ZoneResponse;
+import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
@@ -89,6 +96,85 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                     false,
                     Instant.parse("2026-10-04T14:15:00Z"),
                     Instant.parse("2026-10-04T14:15:00Z")
+            )
+    ));
+
+    private final List<WarehouseResponse> warehouses = new CopyOnWriteArrayList<>(List.of(
+            new WarehouseResponse(
+                    1L,
+                    "WH-DEB-01",
+                    "Debrecen Központi Raktár",
+                    "4030 Debrecen, Logisztikai park 12.",
+                    true,
+                    Instant.parse("2026-10-01T08:00:00Z"),
+                    Instant.parse("2026-10-01T08:00:00Z")
+            ),
+            new WarehouseResponse(
+                    2L,
+                    "WH-DEB-02",
+                    "Debrecen Külső Telephely",
+                    "4031 Debrecen, Nyugati ipari út 4.",
+                    true,
+                    Instant.parse("2026-10-02T08:00:00Z"),
+                    Instant.parse("2026-10-02T08:00:00Z")
+            )
+    ));
+
+    private final List<ZoneResponse> zones = new CopyOnWriteArrayList<>(List.of(
+            new ZoneResponse(
+                    1L, 1L, "Z-NORM-A", "A-Zóna (Száraz raktár)", ZoneType.NORMAL, true,
+                    Instant.parse("2026-10-01T08:10:00Z"), Instant.parse("2026-10-01T08:10:00Z")
+            ),
+            new ZoneResponse(
+                    2L, 1L, "Z-CHILL-B", "B-Zóna (Hűtött raktár)", ZoneType.CHILLED, true,
+                    Instant.parse("2026-10-01T08:20:00Z"), Instant.parse("2026-10-01T08:20:00Z")
+            ),
+            new ZoneResponse(
+                    3L, 1L, "Z-HAZ-C", "C-Zóna (Veszélyes anyagok)", ZoneType.HAZARDOUS, true,
+                    Instant.parse("2026-10-01T08:30:00Z"), Instant.parse("2026-10-01T08:30:00Z")
+            ),
+            new ZoneResponse(
+                    4L, 2L, "Z-RES-D", "D-Zóna (Tartalék tároló)", ZoneType.NORMAL, false,
+                    Instant.parse("2026-10-02T08:10:00Z"), Instant.parse("2026-10-02T08:10:00Z")
+            )
+    ));
+
+    private final List<ShelfResponse> shelves = new CopyOnWriteArrayList<>(List.of(
+            new ShelfResponse(
+                    1L, 1L, "Z-NORM-A", "A-01-1", StorageType.RACK, 4,
+                    BigDecimal.valueOf(1000.000).setScale(3), BigDecimal.valueOf(3.000000).setScale(6),
+                    BigDecimal.valueOf(450.000).setScale(3), BigDecimal.valueOf(1.200000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:00:00Z"), Instant.parse("2026-10-01T09:00:00Z")
+            ),
+            new ShelfResponse(
+                    2L, 1L, "Z-NORM-A", "A-02-1", StorageType.RACK, 3,
+                    BigDecimal.valueOf(1000.000).setScale(3), BigDecimal.valueOf(3.000000).setScale(6),
+                    BigDecimal.valueOf(800.000).setScale(3), BigDecimal.valueOf(2.400000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:05:00Z"), Instant.parse("2026-10-01T09:05:00Z")
+            ),
+            new ShelfResponse(
+                    3L, 2L, "Z-CHILL-B", "B-01-1", StorageType.RACK, 3,
+                    BigDecimal.valueOf(1000.000).setScale(3), BigDecimal.valueOf(3.000000).setScale(6),
+                    BigDecimal.valueOf(950.000).setScale(3), BigDecimal.valueOf(2.850000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:10:00Z"), Instant.parse("2026-10-01T09:10:00Z")
+            ),
+            new ShelfResponse(
+                    4L, 2L, "Z-CHILL-B", "B-02-G", StorageType.GROUND, 2,
+                    BigDecimal.valueOf(2000.000).setScale(3), BigDecimal.valueOf(6.000000).setScale(6),
+                    BigDecimal.valueOf(1500.000).setScale(3), BigDecimal.valueOf(4.200000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:15:00Z"), Instant.parse("2026-10-01T09:15:00Z")
+            ),
+            new ShelfResponse(
+                    5L, 3L, "Z-HAZ-C", "C-01-1", StorageType.RACK, 2,
+                    BigDecimal.valueOf(800.000).setScale(3), BigDecimal.valueOf(2.000000).setScale(6),
+                    BigDecimal.valueOf(200.000).setScale(3), BigDecimal.valueOf(0.500000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:20:00Z"), Instant.parse("2026-10-01T09:20:00Z")
+            ),
+            new ShelfResponse(
+                    6L, 4L, "Z-RES-D", "D-01-G", StorageType.GROUND, 1,
+                    BigDecimal.valueOf(3000.000).setScale(3), BigDecimal.valueOf(10.000000).setScale(6),
+                    BigDecimal.valueOf(0.000).setScale(3), BigDecimal.valueOf(0.000000).setScale(6),
+                    false, Instant.parse("2026-10-02T09:00:00Z"), Instant.parse("2026-10-02T09:00:00Z")
             )
     ));
 
@@ -201,5 +287,24 @@ public class DemoAdminViewFacade implements AdminViewFacade {
             }
         }
         throw ResourceNotFoundException.of("Product", id);
+    }
+
+    @Override
+    public List<WarehouseHierarchyDto> getWarehouseHierarchy() {
+        return warehouses.stream()
+                .map(warehouse -> new WarehouseHierarchyDto(
+                        warehouse,
+                        zones.stream()
+                                .filter(zone -> zone.warehouseId().equals(warehouse.id()))
+                                .map(zone -> new ZoneHierarchyDto(
+                                        zone,
+                                        shelves.stream()
+                                                .filter(shelf -> shelf.zoneId().equals(zone.id()))
+                                                .map(ShelfViewDto::from)
+                                                .toList()
+                                ))
+                                .toList()
+                ))
+                .toList();
     }
 }

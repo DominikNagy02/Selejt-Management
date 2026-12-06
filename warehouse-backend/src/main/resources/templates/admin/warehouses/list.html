@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="hu" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(~{::main-body}, ~{::title})}">
+<head>
+    <title>Smart WMS - Raktárstruktúra</title>
+</head>
+<body>
+<div th:fragment="main-body">
+
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <span th:text="${successMessage}">Művelet sikeres!</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <div th:if="${errorMessage}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <span th:text="${errorMessage}">Hiba történt!</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h3 class="fw-bold text-dark mb-0">Raktárstruktúra és Telítettség</h3>
+            <p class="text-muted small mb-0">Raktárak, tárolózónák és polcok hierarchikus áttekintése (FR-01, FR-05)</p>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="badge bg-success-subtle text-success border border-success-subtle">&lt;70% Normál</span>
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">70–90% Magas</span>
+            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">&gt;90% Kritikus</span>
+        </div>
+    </div>
+
+    <div th:if="${#lists.isEmpty(warehouses)}" class="card border-0 shadow-sm rounded-3 p-5 text-center text-muted">
+        <i class="bi bi-building-x fs-1 d-block mb-2"></i>
+        Még nincs rögzített raktár a rendszerben.
+    </div>
+
+    <div th:each="wh : ${warehouses}" class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden">
+        <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-3">
+                <div class="p-2 bg-primary bg-opacity-10 text-primary rounded-3">
+                    <i class="bi bi-building fs-4"></i>
+                </div>
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-dark-subtle text-dark font-monospace" th:text="${wh.warehouse.code}">WH-DEB-01</span>
+                        <h5 class="fw-bold text-dark mb-0" th:text="${wh.warehouse.name}">Debrecen Központi Raktár</h5>
+                        <span th:if="${wh.warehouse.active}" class="badge bg-success-subtle text-success">Aktív</span>
+                        <span th:unless="${wh.warehouse.active}" class="badge bg-secondary-subtle text-muted">Inaktív</span>
+                    </div>
+                    <small class="text-muted" th:if="${wh.warehouse.address != null and !wh.warehouse.address.isEmpty()}"
+                           th:text="${wh.warehouse.address}">4030 Debrecen, Logisztikai park 12.</small>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 text-muted small">
+                <span class="badge bg-light text-dark border" th:text="|${wh.zoneCount} zóna|">3 zóna</span>
+                <span class="badge bg-light text-dark border" th:text="|${wh.shelfCount} polc|">5 polc</span>
+            </div>
+        </div>
+
+        <div class="card-body p-4">
+            <div th:if="${#lists.isEmpty(wh.zones)}" class="text-center text-muted py-3">
+                <i class="bi bi-grid me-1"></i> Ehhez a raktárhoz még nem tartozik tárolózóna.
+            </div>
+
+            <div th:each="z : ${wh.zones}" class="border rounded-3 mb-3 overflow-hidden">
+                <div class="bg-light px-3 py-2 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-diagram-2 text-primary"></i>
+                        <span class="fw-bold font-monospace small" th:text="${z.zone.code}">Z-NORM-A</span>
+                        <span class="fw-semibold text-dark" th:text="${z.zone.name}">A-Zóna</span>
+
+                        <span th:if="${z.zone.zoneType != null and z.zone.zoneType.name() == 'NORMAL'}"
+                              class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">
+                            <i class="bi bi-box me-1"></i> Normál
+                        </span>
+                        <span th:if="${z.zone.zoneType != null and z.zone.zoneType.name() == 'CHILLED'}"
+                              class="badge bg-info-subtle text-info border border-info-subtle">
+                            <i class="bi bi-snow me-1"></i> Hűtött
+                        </span>
+                        <span th:if="${z.zone.zoneType != null and z.zone.zoneType.name() == 'HAZARDOUS'}"
+                              class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                            <i class="bi bi-exclamation-octagon me-1"></i> Veszélyes
+                        </span>
+
+                        <span th:if="${z.zone.active}" class="badge bg-success-subtle text-success">Aktív</span>
+                        <span th:unless="${z.zone.active}" class="badge bg-secondary-subtle text-muted">Inaktív</span>
+                    </div>
+                    <span class="text-muted small" th:text="|${z.shelfCount} polc|">2 polc</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">Polckód</th>
+                                <th scope="col">Tárolási mód</th>
+                                <th scope="col">Szintek</th>
+                                <th scope="col">Súlyterhelés (kg)</th>
+                                <th scope="col">Térfogat (m³)</th>
+                                <th scope="col" style="min-width: 210px;">Telítettség</th>
+                                <th scope="col">Státusz</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="s : ${z.shelves}">
+                                <td>
+                                    <span class="fw-bold font-monospace" th:text="${s.shelf.code}">A-01-1</span>
+                                </td>
+                                <td>
+                                    <span th:if="${s.shelf.storageType != null and s.shelf.storageType.name() == 'RACK'}"
+                                          class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                                        <i class="bi bi-bookshelf me-1"></i> Állványos (RACK)
+                                    </span>
+                                    <span th:if="${s.shelf.storageType != null and s.shelf.storageType.name() == 'GROUND'}"
+                                          class="badge bg-dark-subtle text-dark border border-dark-subtle">
+                                        <i class="bi bi-layers me-1"></i> Földi (GROUND)
+                                    </span>
+                                </td>
+                                <td>
+                                    <span th:text="|${s.shelf.maxTiers} szint|">4 szint</span>
+                                </td>
+                                <td>
+                                    <div class="small fw-medium" th:text="|${s.shelf.currentWeightKg} / ${s.shelf.maxWeightKg} kg|">450.000 / 1000.000 kg</div>
+                                    <div class="text-muted" style="font-size: 0.75rem;" th:text="|${s.weightPercentage}%|">45%</div>
+                                </td>
+                                <td>
+                                    <div class="small fw-medium" th:text="|${s.shelf.currentVolumeM3} / ${s.shelf.maxVolumeM3} m³|">1.200000 / 3.000000 m³</div>
+                                    <div class="text-muted" style="font-size: 0.75rem;" th:text="|${s.volumePercentage}%|">40%</div>
+                                </td>
+                                <td>
+                                    <div class="d-flex justify-content-between align-items-center small mb-1">
+                                        <span class="fw-bold" th:text="|${s.utilizationPercentage}%|">45%</span>
+                                        <span class="badge" th:classappend="${s.utilizationBadgeClass}"
+                                              th:text="${s.utilizationLabel}">Normál (&lt;70%)</span>
+                                    </div>
+                                    <div class="progress" style="height: 8px;">
+                                        <div th:class="|progress-bar ${s.utilizationBarClass}|"
+                                             role="progressbar"
+                                             th:style="|width: ${s.barWidthPercentage}%;|"
+                                             th:aria-valuenow="${s.utilizationPercentage}"
+                                             aria-valuemin="0"
+                                             aria-valuemax="100"></div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span th:if="${s.shelf.active}" class="badge bg-success-subtle text-success">Aktív</span>
+                                    <span th:unless="${s.shelf.active}" class="badge bg-secondary-subtle text-muted">Inaktív</span>
+                                </td>
+                            </tr>
+                            <tr th:if="${#lists.isEmpty(z.shelves)}">
+                                <td colspan="7" class="text-center py-3 text-muted small">
+                                    Ebben a zónában még nincs polc rögzítve.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>
