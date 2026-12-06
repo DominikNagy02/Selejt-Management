@@ -6,10 +6,12 @@ import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
 import hu.unideb.inf.backend.service.facade.dto.WarehouseHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
+import hu.unideb.inf.core.dto.AuditLogResponse;
 import hu.unideb.inf.core.dto.InboundRequest;
 import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ScrapRequest;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
 import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
@@ -18,6 +20,7 @@ import hu.unideb.inf.core.dto.WarehouseResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
 import hu.unideb.inf.core.enums.InventoryStatus;
+import hu.unideb.inf.core.enums.MovementType;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
@@ -194,12 +197,27 @@ public class DemoAdminViewFacade implements AdminViewFacade {
     ));
 
     private final List<InventoryViewDto> inventoryItems;
+    private final List<AuditLogResponse> scrapHistory = new CopyOnWriteArrayList<>(List.of(
+            new AuditLogResponse(
+                    1L, MovementType.SCRAP, 1L, "SKU-1092", "Fékfolyadék DOT4 500ml",
+                    1L, 5L, "C-01-1", 0, null, null, null,
+                    4, "Sérült csomagolás áruátvétel közben", null, 1L, "Adminisztrátor",
+                    Instant.parse("2026-10-10T11:30:00Z")
+            ),
+            new AuditLogResponse(
+                    2L, MovementType.SCRAP, 3L, "SKU-3011", "Hűtőfolyadék Koncentrátum -35C 1L",
+                    3L, 3L, "B-01-1", 0, null, null, null,
+                    2, "Lejárt szavatossági idő", null, 1L, "Adminisztrátor",
+                    Instant.parse("2026-10-14T15:45:00Z")
+            )
+    ));
 
     private final AtomicLong nextId = new AtomicLong(5L);
     private final AtomicLong nextWarehouseId = new AtomicLong(3L);
     private final AtomicLong nextZoneId = new AtomicLong(5L);
     private final AtomicLong nextShelfId = new AtomicLong(7L);
     private final AtomicLong nextInventoryId = new AtomicLong(5L);
+    private final AtomicLong nextScrapId = new AtomicLong(3L);
 
     public DemoAdminViewFacade() {
         this(Clock.systemDefaultZone());
@@ -753,6 +771,99 @@ public class DemoAdminViewFacade implements AdminViewFacade {
         );
         inventoryItems.add(created);
         return toInboundResponse(created, newWeight, newVolume, now);
+    }
+
+    @Override
+    public List<InventoryViewDto> getExpiredInventoryItems() {
+        LocalDate today = LocalDate.now(clock);
+        return inventoryItems.stream()
+                .filter(item -> item.quantity() > 0 && item.isExpired(today))
+                .sorted(Comparator.comparing(InventoryViewDto::expirationDate).thenComparing(InventoryViewDto::id))
+                .toList();
+    }
+
+    @Override
+    public List<AuditLogResponse> getScrapHistory() {
+        return scrapHistory.stream()
+                .sorted(Comparator.comparing(AuditLogResponse::createdAt).reversed())
+                .toList();
+    }
+
+    @Override
+    public AuditLogResponse scrapInventory(ScrapRequest request) {
+        if (request.reason() == null || request.reason().trim().isEmpty()) {
+            throw new IllegalArgumentException("A selejtezés indoklása kötelező.");
+        }
+        for (int i = 0; i < inventoryItems.size(); i++) {
+            InventoryViewDto existing = inventoryItems.get(i);
+            if (existing.id().equals(request.inventoryId())) {
+                int available = existing.getAvailableQuantity();
+                if (request.quantity() <= 0) {
+                    throw new IllegalArgumentException("A selejtezendő mennyiségnek pozitívnak kell lennie.");
+                }
+                if (request.quantity() > available) {
+                    throw new IllegalArgumentException(
+                            "A selejtezendő mennyiség (" + request.quantity()
+                                    + " db) meghaladja a nem lefoglalt elérhető készletet (" + available + " db)."
+                    );
+                }
+
+                int remainingQuantity = existing.quantity() - request.quantity();
+                InventoryStatus newStatus = remainingQuantity == 0 ? InventoryStatus.DEPLETED : existing.status();
+                InventoryViewDto updated = new InventoryViewDto(
+                        existing.id(),
+                        existing.productId(),
+                        existing.productSku(),
+                        existing.productName(),
+                        existing.requiredZoneType(),
+                        existing.shelfId(),
+                        existing.shelfCode(),
+                        existing.zoneCode(),
+                        existing.tierLevel(),
+                        existing.batchNumber(),
+                        existing.expirationDate(),
+                        remainingQuantity,
+                        existing.reservedQuantity(),
+                        newStatus,
+                        existing.receivedAt()
+                );
+                inventoryItems.set(i, updated);
+
+                ProductResponse product = getProductById(existing.productId());
+                ShelfResponse shelf = getShelfById(existing.shelfId());
+                BigDecimal removedWeight = product.unitWeightKg().multiply(BigDecimal.valueOf(request.quantity()));
+                BigDecimal removedVolume = product.unitVolumeM3().multiply(BigDecimal.valueOf(request.quantity()));
+                BigDecimal newWeight = shelf.currentWeightKg().subtract(removedWeight).max(ValidationConstants.ZERO_WEIGHT);
+                BigDecimal newVolume = shelf.currentVolumeM3().subtract(removedVolume).max(ValidationConstants.ZERO_VOLUME);
+
+                Instant now = Instant.now(clock);
+                updateShelfLoad(shelf.id(), newWeight, newVolume, now);
+
+                AuditLogResponse entry = new AuditLogResponse(
+                        nextScrapId.getAndIncrement(),
+                        MovementType.SCRAP,
+                        existing.productId(),
+                        existing.productSku(),
+                        existing.productName(),
+                        existing.id(),
+                        existing.shelfId(),
+                        existing.shelfCode(),
+                        existing.tierLevel(),
+                        null,
+                        null,
+                        null,
+                        request.quantity(),
+                        request.reason().trim(),
+                        null,
+                        1L,
+                        getCurrentUsername(),
+                        now
+                );
+                scrapHistory.add(entry);
+                return entry;
+            }
+        }
+        throw ResourceNotFoundException.of("InventoryItem", request.inventoryId());
     }
 
     private void updateShelfLoad(Long shelfId, BigDecimal newWeight, BigDecimal newVolume, Instant now) {

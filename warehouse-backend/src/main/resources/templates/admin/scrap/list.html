@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="hu" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(~{::main-body}, ~{::title})}">
+<head>
+    <title>Smart WMS - Selejtezések</title>
+</head>
+<body>
+<div th:fragment="main-body">
+
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <span th:text="${successMessage}">Selejtezés sikeres!</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <h3 class="fw-bold text-dark mb-0">Selejtezések Kezelése</h3>
+            <p class="text-muted small mb-0">Lejárt és sérült tételek selejtezése kötelező indoklással, foglalt készlet védelmével (FR-10)</p>
+        </div>
+        <div>
+            <a th:href="@{/admin/inventory}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-clipboard-data me-1"></i> Vissza a leltárhoz
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <!-- Lejárt tételek -->
+        <div class="col-12 col-xl-7">
+            <div class="card border-0 shadow-sm rounded-3 overflow-hidden h-100">
+                <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+                    <h5 class="fw-bold text-danger mb-0">
+                        <i class="bi bi-calendar-x me-1"></i> Lejárt Készlettételek
+                    </h5>
+                    <span class="badge bg-danger-subtle text-danger"
+                          th:text="|${#lists.size(expiredItems)} tétel|">2 tétel</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">Termék</th>
+                                <th scope="col">Polc / Szint</th>
+                                <th scope="col">Sarzs</th>
+                                <th scope="col">Lejárt</th>
+                                <th scope="col">Elérhető</th>
+                                <th scope="col" class="text-end">Művelet</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="item : ${expiredItems}">
+                                <td>
+                                    <div class="fw-bold font-monospace small text-danger" th:text="${item.productSku}">SKU-1092</div>
+                                    <div class="fw-semibold" th:text="${item.productName}">Fékfolyadék DOT4</div>
+                                </td>
+                                <td>
+                                    <span class="font-monospace fw-semibold" th:text="${item.shelfCode}">C-01-1</span>
+                                    <div class="small text-muted" th:text="|Szint ${item.tierLevel}|">Szint 0</div>
+                                </td>
+                                <td>
+                                    <span class="font-monospace small" th:text="${item.batchNumber}">LOT-DOT4-2026-01</span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-danger-subtle text-danger font-monospace"
+                                          th:text="${item.expirationDate}">2026-11-24</span>
+                                </td>
+                                <td>
+                                    <div class="fw-bold" th:text="|${item.availableQuantity} db|">15 db</div>
+                                    <div th:if="${item.reservedQuantity > 0}" class="small text-warning-emphasis"
+                                         th:text="|Foglalt: ${item.reservedQuantity} db|">Foglalt: 5 db</div>
+                                </td>
+                                <td class="text-end">
+                                    <a th:if="${item.availableQuantity > 0}"
+                                       th:href="@{/admin/scrap(inventoryId=${item.id})}"
+                                       class="btn btn-outline-danger btn-sm">
+                                        Kijelölés
+                                    </a>
+                                    <span th:unless="${item.availableQuantity > 0}" class="badge bg-secondary-subtle text-muted">Foglalt</span>
+                                </td>
+                            </tr>
+                            <tr th:if="${#lists.isEmpty(expiredItems)}">
+                                <td colspan="6" class="text-center py-4 text-muted">
+                                    <i class="bi bi-check-circle text-success fs-3 d-block mb-1"></i>
+                                    Jelenleg nincs lejárt készlettétel a raktárban.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Selejtezési űrlap -->
+        <div class="col-12 col-xl-5">
+            <div class="card border-0 shadow-sm rounded-3 p-4 h-100">
+                <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                    <i class="bi bi-trash3 me-1"></i> Selejtezés Rögzítése
+                </h5>
+
+                <div th:if="${errorMessage}" class="alert alert-danger mb-3" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                    <span th:text="${errorMessage}">Üzleti validációs hiba</span>
+                </div>
+
+                <div th:if="${#fields.hasErrors('${scrapRequest.*}')}" class="alert alert-danger mb-3" role="alert">
+                    <strong>Kérjük, javítsa az űrlapon jelzett hibákat!</strong>
+                    <div class="small">A készlettétel, a pozitív mennyiség és az indoklás megadása kötelező.</div>
+                </div>
+
+                <form th:action="@{/admin/scrap}"
+                      th:object="${scrapRequest}"
+                      method="post"
+                      novalidate>
+
+                    <div class="mb-3">
+                        <label for="inventoryId" class="form-label fw-semibold">
+                            Készlettétel <span class="text-danger">*</span>
+                        </label>
+                        <select id="inventoryId"
+                                th:field="*{inventoryId}"
+                                class="form-select"
+                                th:errorclass="is-invalid">
+                            <option value="">-- Válasszon készlettételt --</option>
+                            <option th:each="item : ${inventoryItems}"
+                                    th:value="${item.id}"
+                                    th:text="|${item.productSku} - ${item.batchNumber} (${item.shelfCode}/sz.${item.tierLevel}, elérhető: ${item.availableQuantity} db)|">
+                                SKU-1092
+                            </option>
+                        </select>
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('inventoryId')}" th:errors="*{inventoryId}">
+                            Készlettétel kiválasztása kötelező.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="quantity" class="form-label fw-semibold">
+                            Selejtezendő mennyiség (db) <span class="text-danger">*</span>
+                        </label>
+                        <input type="number"
+                               id="quantity"
+                               min="1"
+                               th:field="*{quantity}"
+                               class="form-control"
+                               th:errorclass="is-invalid"
+                               placeholder="1">
+                        <div class="form-text small">Csak a nem lefoglalt készletmennyiség selejtezhető.</div>
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('quantity')}" th:errors="*{quantity}">
+                            A mennyiségnek pozitív számnak kell lennie.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="reason" class="form-label fw-semibold">
+                            Selejtezés indoklása <span class="text-danger">*</span>
+                        </label>
+                        <textarea id="reason"
+                                  th:field="*{reason}"
+                                  class="form-control"
+                                  th:errorclass="is-invalid"
+                                  rows="3"
+                                  placeholder="pl. Lejárt szavatossági idő / Sérült csomagolás"></textarea>
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('reason')}" th:errors="*{reason}">
+                            A selejtezés indoklása kötelező.
+                        </div>
+                    </div>
+
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-danger">
+                            <i class="bi bi-trash3 me-1"></i> Selejtezés rögzítése
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Selejtezési előzmények -->
+    <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
+        <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+            <h5 class="fw-bold text-dark mb-0">
+                <i class="bi bi-clock-history me-1"></i> Selejtezési Előzmények
+            </h5>
+            <span class="badge bg-secondary-subtle text-secondary"
+                  th:text="|${#lists.size(scrapHistory)} bejegyzés|">2 bejegyzés</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th scope="col">Időpont</th>
+                        <th scope="col">Termék</th>
+                        <th scope="col">Forrás Polc / Szint</th>
+                        <th scope="col">Mennyiség</th>
+                        <th scope="col">Indoklás</th>
+                        <th scope="col">Végrehajtó</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="entry : ${scrapHistory}">
+                        <td class="font-monospace small text-muted" th:text="${entry.createdAt}">2026-10-14T15:45:00Z</td>
+                        <td>
+                            <div class="fw-bold font-monospace small" th:text="${entry.productSku}">SKU-1092</div>
+                            <div class="fw-semibold" th:text="${entry.productName}">Fékfolyadék DOT4</div>
+                        </td>
+                        <td>
+                            <span class="font-monospace" th:text="${entry.fromShelfCode}">C-01-1</span>
+                            <span class="badge bg-light text-dark border ms-1" th:text="|Szint ${entry.fromTierLevel}|">Szint 0</span>
+                        </td>
+                        <td>
+                            <span class="badge bg-danger-subtle text-danger fw-bold" th:text="|-${entry.quantity} db|">-4 db</span>
+                        </td>
+                        <td th:text="${entry.reason}">Sérült csomagolás</td>
+                        <td class="small text-muted" th:text="${entry.performedByUsername}">Adminisztrátor</td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(scrapHistory)}">
+                        <td colspan="6" class="text-center py-4 text-muted">
+                            Még nem történt selejtezés.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

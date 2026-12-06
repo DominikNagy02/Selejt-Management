@@ -4,10 +4,12 @@ import hu.unideb.inf.backend.service.facade.dto.InventoryViewDto;
 import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
 import hu.unideb.inf.backend.service.facade.dto.WarehouseHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
+import hu.unideb.inf.core.dto.AuditLogResponse;
 import hu.unideb.inf.core.dto.InboundRequest;
 import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ScrapRequest;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
 import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
@@ -82,4 +84,10 @@ public interface AdminViewFacade {
     List<ShelfSuggestionResponse> suggestShelves(Long productId, int quantity);
 
     InboundResponse registerInbound(InboundRequest request);
+
+    List<InventoryViewDto> getExpiredInventoryItems();
+
+    List<AuditLogResponse> getScrapHistory();
+
+    AuditLogResponse scrapInventory(ScrapRequest request);
 }
