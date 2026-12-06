@@ -1,12 +1,16 @@
 package hu.unideb.inf.backend.service.facade;
 
+import hu.unideb.inf.backend.service.facade.dto.InventoryViewDto;
 import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
 import hu.unideb.inf.backend.service.facade.dto.WarehouseHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
+import hu.unideb.inf.core.dto.InboundRequest;
+import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
 import hu.unideb.inf.core.dto.WarehouseRequest;
 import hu.unideb.inf.core.dto.WarehouseResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
@@ -63,6 +67,8 @@ public interface AdminViewFacade {
 
     ZoneResponse toggleZoneActive(Long id);
 
+    List<ShelfResponse> getShelves();
+
     ShelfResponse getShelfById(Long id);
 
     ShelfResponse createShelf(ShelfRequest request);
@@ -70,4 +76,10 @@ public interface AdminViewFacade {
     ShelfResponse updateShelf(Long id, ShelfRequest request);
 
     ShelfResponse toggleShelfActive(Long id);
+
+    List<InventoryViewDto> getInventoryItems(String query, Long shelfId, ZoneType zoneType);
+
+    List<ShelfSuggestionResponse> suggestShelves(Long productId, int quantity);
+
+    InboundResponse registerInbound(InboundRequest request);
 }
