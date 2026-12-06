@@ -1,15 +1,38 @@
 package hu.unideb.inf.backend.service.facade;
 
+import hu.unideb.inf.backend.service.facade.dto.InventoryViewDto;
+import hu.unideb.inf.backend.service.facade.dto.ShelfViewDto;
 import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
+import hu.unideb.inf.backend.service.facade.dto.WarehouseHierarchyDto;
+import hu.unideb.inf.backend.service.facade.dto.ZoneHierarchyDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
+import hu.unideb.inf.core.dto.AuditLogResponse;
+import hu.unideb.inf.core.dto.InboundRequest;
+import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
+import hu.unideb.inf.core.dto.ScrapRequest;
+import hu.unideb.inf.core.dto.ShelfRequest;
+import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
+import hu.unideb.inf.core.dto.WarehouseRequest;
+import hu.unideb.inf.core.dto.WarehouseResponse;
+import hu.unideb.inf.core.dto.ZoneRequest;
+import hu.unideb.inf.core.dto.ZoneResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
+import hu.unideb.inf.core.enums.MovementType;
+import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.shared.schemas.ValidationConstants;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -17,6 +40,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class DemoAdminViewFacade implements AdminViewFacade {
+
+    private final Clock clock;
 
     private final List<ZoneLoadDto> zoneLoads = List.of(
             new ZoneLoadDto("A-Zóna (Száraz raktár - Normál)", 4500, 6000, 75, false, "bg-primary", "text-muted"),
@@ -92,7 +117,143 @@ public class DemoAdminViewFacade implements AdminViewFacade {
             )
     ));
 
+    private final List<WarehouseResponse> warehouses = new CopyOnWriteArrayList<>(List.of(
+            new WarehouseResponse(
+                    1L,
+                    "WH-DEB-01",
+                    "Debrecen Központi Raktár",
+                    "4030 Debrecen, Logisztikai park 12.",
+                    true,
+                    Instant.parse("2026-10-01T08:00:00Z"),
+                    Instant.parse("2026-10-01T08:00:00Z")
+            ),
+            new WarehouseResponse(
+                    2L,
+                    "WH-DEB-02",
+                    "Debrecen Külső Telephely",
+                    "4031 Debrecen, Nyugati ipari út 4.",
+                    true,
+                    Instant.parse("2026-10-02T08:00:00Z"),
+                    Instant.parse("2026-10-02T08:00:00Z")
+            )
+    ));
+
+    private final List<ZoneResponse> zones = new CopyOnWriteArrayList<>(List.of(
+            new ZoneResponse(
+                    1L, 1L, "Z-NORM-A", "A-Zóna (Száraz raktár)", ZoneType.NORMAL, true,
+                    Instant.parse("2026-10-01T08:10:00Z"), Instant.parse("2026-10-01T08:10:00Z")
+            ),
+            new ZoneResponse(
+                    2L, 1L, "Z-CHILL-B", "B-Zóna (Hűtött raktár)", ZoneType.CHILLED, true,
+                    Instant.parse("2026-10-01T08:20:00Z"), Instant.parse("2026-10-01T08:20:00Z")
+            ),
+            new ZoneResponse(
+                    3L, 1L, "Z-HAZ-C", "C-Zóna (Veszélyes anyagok)", ZoneType.HAZARDOUS, true,
+                    Instant.parse("2026-10-01T08:30:00Z"), Instant.parse("2026-10-01T08:30:00Z")
+            ),
+            new ZoneResponse(
+                    4L, 2L, "Z-RES-D", "D-Zóna (Tartalék tároló)", ZoneType.NORMAL, false,
+                    Instant.parse("2026-10-02T08:10:00Z"), Instant.parse("2026-10-02T08:10:00Z")
+            )
+    ));
+
+    private final List<ShelfResponse> shelves = new CopyOnWriteArrayList<>(List.of(
+            new ShelfResponse(
+                    1L, 1L, "Z-NORM-A", "A-01-1", StorageType.RACK, 4,
+                    BigDecimal.valueOf(1000.000).setScale(3), BigDecimal.valueOf(3.000000).setScale(6),
+                    BigDecimal.valueOf(450.000).setScale(3), BigDecimal.valueOf(1.200000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:00:00Z"), Instant.parse("2026-10-01T09:00:00Z")
+            ),
+            new ShelfResponse(
+                    2L, 1L, "Z-NORM-A", "A-02-1", StorageType.RACK, 3,
+                    BigDecimal.valueOf(1000.000).setScale(3), BigDecimal.valueOf(3.000000).setScale(6),
+                    BigDecimal.valueOf(800.000).setScale(3), BigDecimal.valueOf(2.400000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:05:00Z"), Instant.parse("2026-10-01T09:05:00Z")
+            ),
+            new ShelfResponse(
+                    3L, 2L, "Z-CHILL-B", "B-01-1", StorageType.RACK, 3,
+                    BigDecimal.valueOf(1000.000).setScale(3), BigDecimal.valueOf(3.000000).setScale(6),
+                    BigDecimal.valueOf(950.000).setScale(3), BigDecimal.valueOf(2.850000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:10:00Z"), Instant.parse("2026-10-01T09:10:00Z")
+            ),
+            new ShelfResponse(
+                    4L, 2L, "Z-CHILL-B", "B-02-G", StorageType.GROUND, 2,
+                    BigDecimal.valueOf(2000.000).setScale(3), BigDecimal.valueOf(6.000000).setScale(6),
+                    BigDecimal.valueOf(1500.000).setScale(3), BigDecimal.valueOf(4.200000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:15:00Z"), Instant.parse("2026-10-01T09:15:00Z")
+            ),
+            new ShelfResponse(
+                    5L, 3L, "Z-HAZ-C", "C-01-1", StorageType.RACK, 2,
+                    BigDecimal.valueOf(800.000).setScale(3), BigDecimal.valueOf(2.000000).setScale(6),
+                    BigDecimal.valueOf(200.000).setScale(3), BigDecimal.valueOf(0.500000).setScale(6),
+                    true, Instant.parse("2026-10-01T09:20:00Z"), Instant.parse("2026-10-01T09:20:00Z")
+            ),
+            new ShelfResponse(
+                    6L, 4L, "Z-RES-D", "D-01-G", StorageType.GROUND, 1,
+                    BigDecimal.valueOf(3000.000).setScale(3), BigDecimal.valueOf(10.000000).setScale(6),
+                    BigDecimal.valueOf(0.000).setScale(3), BigDecimal.valueOf(0.000000).setScale(6),
+                    false, Instant.parse("2026-10-02T09:00:00Z"), Instant.parse("2026-10-02T09:00:00Z")
+            )
+    ));
+
+    private final List<InventoryViewDto> inventoryItems;
+    private final List<AuditLogResponse> scrapHistory = new CopyOnWriteArrayList<>(List.of(
+            new AuditLogResponse(
+                    1L, MovementType.SCRAP, 1L, "SKU-1092", "Fékfolyadék DOT4 500ml",
+                    1L, 5L, "C-01-1", 0, null, null, null,
+                    4, "Sérült csomagolás áruátvétel közben", null, 1L, "Adminisztrátor",
+                    Instant.parse("2026-10-10T11:30:00Z")
+            ),
+            new AuditLogResponse(
+                    2L, MovementType.SCRAP, 3L, "SKU-3011", "Hűtőfolyadék Koncentrátum -35C 1L",
+                    3L, 3L, "B-01-1", 0, null, null, null,
+                    2, "Lejárt szavatossági idő", null, 1L, "Adminisztrátor",
+                    Instant.parse("2026-10-14T15:45:00Z")
+            )
+    ));
+
     private final AtomicLong nextId = new AtomicLong(5L);
+    private final AtomicLong nextWarehouseId = new AtomicLong(3L);
+    private final AtomicLong nextZoneId = new AtomicLong(5L);
+    private final AtomicLong nextShelfId = new AtomicLong(7L);
+    private final AtomicLong nextInventoryId = new AtomicLong(5L);
+    private final AtomicLong nextScrapId = new AtomicLong(3L);
+
+    public DemoAdminViewFacade() {
+        this(Clock.systemDefaultZone());
+    }
+
+    @Autowired
+    public DemoAdminViewFacade(Clock clock) {
+        this.clock = clock;
+        LocalDate today = LocalDate.now(clock);
+        this.inventoryItems = new CopyOnWriteArrayList<>(List.of(
+                new InventoryViewDto(
+                        1L, 1L, "SKU-1092", "Fékfolyadék DOT4 500ml", ZoneType.HAZARDOUS,
+                        5L, "C-01-1", "Z-HAZ-C", 0, "LOT-DOT4-2026-01",
+                        today.minusDays(12), 15, 0, InventoryStatus.STORED,
+                        Instant.parse("2026-09-10T08:00:00Z")
+                ),
+                new InventoryViewDto(
+                        2L, 2L, "SKU-2044", "Szintetikus Motorolaj 5W30 4L", ZoneType.NORMAL,
+                        2L, "A-02-1", "Z-NORM-A", 1, "LOT-44",
+                        today.plusDays(10), 40, 10, InventoryStatus.STORED,
+                        Instant.parse("2026-10-05T10:30:00Z")
+                ),
+                new InventoryViewDto(
+                        3L, 3L, "SKU-3011", "Hűtőfolyadék Koncentrátum -35C 1L", ZoneType.CHILLED,
+                        3L, "B-01-1", "Z-CHILL-B", 0, "LOT-COOL-2026-03",
+                        today.minusDays(3), 25, 5, InventoryStatus.STORED,
+                        Instant.parse("2026-09-20T12:15:00Z")
+                ),
+                new InventoryViewDto(
+                        4L, 2L, "SKU-2044", "Szintetikus Motorolaj 5W30 4L", ZoneType.NORMAL,
+                        1L, "A-01-1", "Z-NORM-A", 2, "LOT-OIL-2027-01",
+                        today.plusDays(180), 60, 0, InventoryStatus.STORED,
+                        Instant.parse("2026-10-12T09:00:00Z")
+                )
+        ));
+    }
 
     @Override
     public int getTotalProducts() {
@@ -156,7 +317,7 @@ public class DemoAdminViewFacade implements AdminViewFacade {
 
     @Override
     public ProductResponse createProduct(ProductRequest request) {
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         ProductResponse newProduct = new ProductResponse(
                 nextId.getAndIncrement(),
                 request.sku(),
@@ -194,12 +355,561 @@ public class DemoAdminViewFacade implements AdminViewFacade {
                         request.minStockLevel(),
                         request.active() != null ? request.active() : existing.active(),
                         existing.createdAt(),
-                        Instant.now()
+                        Instant.now(clock)
                 );
                 products.set(i, updated);
                 return updated;
             }
         }
         throw ResourceNotFoundException.of("Product", id);
+    }
+
+    @Override
+    public List<WarehouseHierarchyDto> getWarehouseHierarchy() {
+        return warehouses.stream()
+                .map(warehouse -> new WarehouseHierarchyDto(
+                        warehouse,
+                        zones.stream()
+                                .filter(zone -> zone.warehouseId().equals(warehouse.id()))
+                                .map(zone -> new ZoneHierarchyDto(
+                                        zone,
+                                        shelves.stream()
+                                                .filter(shelf -> shelf.zoneId().equals(zone.id()))
+                                                .map(ShelfViewDto::from)
+                                                .toList()
+                                ))
+                                .toList()
+                ))
+                .toList();
+    }
+
+    @Override
+    public List<WarehouseResponse> getWarehouses() {
+        return List.copyOf(warehouses);
+    }
+
+    @Override
+    public WarehouseResponse getWarehouseById(Long id) {
+        return warehouses.stream()
+                .filter(w -> w.id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> ResourceNotFoundException.of("Warehouse", id));
+    }
+
+    @Override
+    public WarehouseResponse createWarehouse(WarehouseRequest request) {
+        Instant now = Instant.now(clock);
+        WarehouseResponse created = new WarehouseResponse(
+                nextWarehouseId.getAndIncrement(),
+                request.code(),
+                request.name(),
+                request.address(),
+                request.active() != null ? request.active() : true,
+                now,
+                now
+        );
+        warehouses.add(created);
+        return created;
+    }
+
+    @Override
+    public WarehouseResponse updateWarehouse(Long id, WarehouseRequest request) {
+        for (int i = 0; i < warehouses.size(); i++) {
+            WarehouseResponse existing = warehouses.get(i);
+            if (existing.id().equals(id)) {
+                WarehouseResponse updated = new WarehouseResponse(
+                        id,
+                        request.code(),
+                        request.name(),
+                        request.address(),
+                        request.active() != null ? request.active() : existing.active(),
+                        existing.createdAt(),
+                        Instant.now(clock)
+                );
+                warehouses.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Warehouse", id);
+    }
+
+    @Override
+    public WarehouseResponse toggleWarehouseActive(Long id) {
+        for (int i = 0; i < warehouses.size(); i++) {
+            WarehouseResponse existing = warehouses.get(i);
+            if (existing.id().equals(id)) {
+                WarehouseResponse updated = new WarehouseResponse(
+                        existing.id(),
+                        existing.code(),
+                        existing.name(),
+                        existing.address(),
+                        !existing.active(),
+                        existing.createdAt(),
+                        Instant.now(clock)
+                );
+                warehouses.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Warehouse", id);
+    }
+
+    @Override
+    public List<ZoneResponse> getZones() {
+        return List.copyOf(zones);
+    }
+
+    @Override
+    public ZoneResponse getZoneById(Long id) {
+        return zones.stream()
+                .filter(z -> z.id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> ResourceNotFoundException.of("Zone", id));
+    }
+
+    @Override
+    public ZoneResponse createZone(ZoneRequest request) {
+        getWarehouseById(request.warehouseId());
+        Instant now = Instant.now(clock);
+        ZoneResponse created = new ZoneResponse(
+                nextZoneId.getAndIncrement(),
+                request.warehouseId(),
+                request.code(),
+                request.name(),
+                request.zoneType(),
+                request.active() != null ? request.active() : true,
+                now,
+                now
+        );
+        zones.add(created);
+        return created;
+    }
+
+    @Override
+    public ZoneResponse updateZone(Long id, ZoneRequest request) {
+        getWarehouseById(request.warehouseId());
+        for (int i = 0; i < zones.size(); i++) {
+            ZoneResponse existing = zones.get(i);
+            if (existing.id().equals(id)) {
+                ZoneResponse updated = new ZoneResponse(
+                        id,
+                        request.warehouseId(),
+                        request.code(),
+                        request.name(),
+                        request.zoneType(),
+                        request.active() != null ? request.active() : existing.active(),
+                        existing.createdAt(),
+                        Instant.now(clock)
+                );
+                zones.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Zone", id);
+    }
+
+    @Override
+    public ZoneResponse toggleZoneActive(Long id) {
+        for (int i = 0; i < zones.size(); i++) {
+            ZoneResponse existing = zones.get(i);
+            if (existing.id().equals(id)) {
+                ZoneResponse updated = new ZoneResponse(
+                        existing.id(),
+                        existing.warehouseId(),
+                        existing.code(),
+                        existing.name(),
+                        existing.zoneType(),
+                        !existing.active(),
+                        existing.createdAt(),
+                        Instant.now(clock)
+                );
+                zones.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Zone", id);
+    }
+
+    @Override
+    public List<ShelfResponse> getShelves() {
+        return List.copyOf(shelves);
+    }
+
+    @Override
+    public ShelfResponse getShelfById(Long id) {
+        return shelves.stream()
+                .filter(s -> s.id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> ResourceNotFoundException.of("Shelf", id));
+    }
+
+    @Override
+    public ShelfResponse createShelf(ShelfRequest request) {
+        ZoneResponse zone = getZoneById(request.zoneId());
+        Instant now = Instant.now(clock);
+        ShelfResponse created = new ShelfResponse(
+                nextShelfId.getAndIncrement(),
+                zone.id(),
+                zone.code(),
+                request.code(),
+                request.storageType(),
+                request.maxTiers(),
+                request.maxWeightKg(),
+                request.maxVolumeM3(),
+                BigDecimal.ZERO.setScale(3),
+                BigDecimal.ZERO.setScale(6),
+                request.active() != null ? request.active() : true,
+                now,
+                now
+        );
+        shelves.add(created);
+        return created;
+    }
+
+    @Override
+    public ShelfResponse updateShelf(Long id, ShelfRequest request) {
+        ZoneResponse zone = getZoneById(request.zoneId());
+        for (int i = 0; i < shelves.size(); i++) {
+            ShelfResponse existing = shelves.get(i);
+            if (existing.id().equals(id)) {
+                if (request.maxWeightKg().compareTo(existing.currentWeightKg()) < 0
+                        || request.maxVolumeM3().compareTo(existing.currentVolumeM3()) < 0) {
+                    throw new IllegalArgumentException("A maximális kapacitás nem csökkenthető a jelenlegi terhelés alá.");
+                }
+                ShelfResponse updated = new ShelfResponse(
+                        id,
+                        zone.id(),
+                        zone.code(),
+                        request.code(),
+                        request.storageType(),
+                        request.maxTiers(),
+                        request.maxWeightKg(),
+                        request.maxVolumeM3(),
+                        existing.currentWeightKg(),
+                        existing.currentVolumeM3(),
+                        request.active() != null ? request.active() : existing.active(),
+                        existing.createdAt(),
+                        Instant.now(clock)
+                );
+                shelves.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Shelf", id);
+    }
+
+    @Override
+    public ShelfResponse toggleShelfActive(Long id) {
+        for (int i = 0; i < shelves.size(); i++) {
+            ShelfResponse existing = shelves.get(i);
+            if (existing.id().equals(id)) {
+                ShelfResponse updated = new ShelfResponse(
+                        existing.id(),
+                        existing.zoneId(),
+                        existing.zoneCode(),
+                        existing.code(),
+                        existing.storageType(),
+                        existing.maxTiers(),
+                        existing.maxWeightKg(),
+                        existing.maxVolumeM3(),
+                        existing.currentWeightKg(),
+                        existing.currentVolumeM3(),
+                        !existing.active(),
+                        existing.createdAt(),
+                        Instant.now(clock)
+                );
+                shelves.set(i, updated);
+                return updated;
+            }
+        }
+        throw ResourceNotFoundException.of("Shelf", id);
+    }
+
+    @Override
+    public List<InventoryViewDto> getInventoryItems(String query, Long shelfId, ZoneType zoneType) {
+        String cleanQuery = (query != null) ? query.trim().toLowerCase(Locale.ROOT) : "";
+        return inventoryItems.stream()
+                .filter(item -> shelfId == null || item.shelfId().equals(shelfId))
+                .filter(item -> zoneType == null || item.requiredZoneType() == zoneType)
+                .filter(item -> cleanQuery.isEmpty()
+                        || item.productSku().toLowerCase(Locale.ROOT).contains(cleanQuery)
+                        || item.productName().toLowerCase(Locale.ROOT).contains(cleanQuery)
+                        || item.batchNumber().toLowerCase(Locale.ROOT).contains(cleanQuery)
+                        || item.shelfCode().toLowerCase(Locale.ROOT).contains(cleanQuery))
+                .sorted(Comparator
+                        .comparing(InventoryViewDto::expirationDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(InventoryViewDto::id))
+                .toList();
+    }
+
+    @Override
+    public List<ShelfSuggestionResponse> suggestShelves(Long productId, int quantity) {
+        if (productId == null || quantity <= 0) {
+            return List.of();
+        }
+        ProductResponse product = getProductById(productId);
+        BigDecimal requiredWeight = product.unitWeightKg().multiply(BigDecimal.valueOf(quantity));
+        BigDecimal requiredVolume = product.unitVolumeM3().multiply(BigDecimal.valueOf(quantity));
+
+        return shelves.stream()
+                .filter(ShelfResponse::active)
+                .map(shelf -> {
+                    ZoneResponse zone = getZoneById(shelf.zoneId());
+                    if (!zone.active() || zone.zoneType() != product.requiredZoneType()) {
+                        return null;
+                    }
+                    BigDecimal freeWeight = shelf.maxWeightKg().subtract(shelf.currentWeightKg());
+                    BigDecimal freeVolume = shelf.maxVolumeM3().subtract(shelf.currentVolumeM3());
+                    if (freeWeight.compareTo(requiredWeight) < 0 || freeVolume.compareTo(requiredVolume) < 0) {
+                        return null;
+                    }
+                    return new ShelfSuggestionResponse(
+                            shelf.id(),
+                            shelf.code(),
+                            zone.zoneType(),
+                            freeWeight,
+                            freeVolume
+                    );
+                })
+                .filter(s -> s != null)
+                .sorted(Comparator
+                        .comparing(ShelfSuggestionResponse::freeWeightKg)
+                        .thenComparing(ShelfSuggestionResponse::freeVolumeM3)
+                        .thenComparing(ShelfSuggestionResponse::shelfCode))
+                .toList();
+    }
+
+    @Override
+    public InboundResponse registerInbound(InboundRequest request) {
+        ProductResponse product = getProductById(request.productId());
+        if (!product.active()) {
+            throw new IllegalArgumentException("Inaktív termék nem vételezhető be: " + product.sku());
+        }
+        ShelfResponse shelf = getShelfById(request.shelfId());
+        if (!shelf.active()) {
+            throw new IllegalArgumentException("Inaktív polcra nem vételezhető be készlet: " + shelf.code());
+        }
+        ZoneResponse zone = getZoneById(shelf.zoneId());
+        if (!zone.active()) {
+            throw new IllegalArgumentException("Inaktív zónába nem vételezhető be készlet: " + zone.code());
+        }
+        if (zone.zoneType() != product.requiredZoneType()) {
+            throw new IllegalArgumentException(
+                    "Zónaeltérés: a termék " + product.requiredZoneType()
+                            + " zónát igényel, de a választott polc " + zone.zoneType() + " zónában van."
+            );
+        }
+
+        int tierLevel = request.tierLevel() != null ? request.tierLevel() : ValidationConstants.DEFAULT_TIER_LEVEL;
+        if (tierLevel < 0 || tierLevel >= shelf.maxTiers()) {
+            throw new IllegalArgumentException(
+                    "Érvénytelen polcszint (" + tierLevel + "). Engedélyezett tartomány: 0 – " + (shelf.maxTiers() - 1) + "."
+            );
+        }
+
+        if (product.requiresExpiry() && request.expirationDate() == null) {
+            throw new IllegalArgumentException("Ehhez a termékhez kötelező a lejárati dátum megadása.");
+        }
+
+        BigDecimal addedWeight = product.unitWeightKg().multiply(BigDecimal.valueOf(request.quantity()));
+        BigDecimal addedVolume = product.unitVolumeM3().multiply(BigDecimal.valueOf(request.quantity()));
+        BigDecimal newWeight = shelf.currentWeightKg().add(addedWeight);
+        BigDecimal newVolume = shelf.currentVolumeM3().add(addedVolume);
+
+        if (newWeight.compareTo(shelf.maxWeightKg()) > 0 || newVolume.compareTo(shelf.maxVolumeM3()) > 0) {
+            throw new IllegalArgumentException("A választott polc súly- vagy térfogatkapacitása nem elegendő.");
+        }
+
+        Instant now = Instant.now(clock);
+        updateShelfLoad(shelf.id(), newWeight, newVolume, now);
+
+        String trimmedBatch = request.batchNumber().trim();
+        for (int i = 0; i < inventoryItems.size(); i++) {
+            InventoryViewDto existing = inventoryItems.get(i);
+            if (existing.shelfId().equals(shelf.id())
+                    && existing.productId().equals(product.id())
+                    && existing.tierLevel() == tierLevel
+                    && existing.batchNumber().equalsIgnoreCase(trimmedBatch)) {
+                InventoryViewDto merged = new InventoryViewDto(
+                        existing.id(),
+                        existing.productId(),
+                        existing.productSku(),
+                        existing.productName(),
+                        existing.requiredZoneType(),
+                        existing.shelfId(),
+                        existing.shelfCode(),
+                        existing.zoneCode(),
+                        existing.tierLevel(),
+                        existing.batchNumber(),
+                        request.expirationDate() != null ? request.expirationDate() : existing.expirationDate(),
+                        existing.quantity() + request.quantity(),
+                        existing.reservedQuantity(),
+                        InventoryStatus.STORED,
+                        existing.receivedAt()
+                );
+                inventoryItems.set(i, merged);
+                return toInboundResponse(merged, newWeight, newVolume, now);
+            }
+        }
+
+        InventoryViewDto created = new InventoryViewDto(
+                nextInventoryId.getAndIncrement(),
+                product.id(),
+                product.sku(),
+                product.name(),
+                product.requiredZoneType(),
+                shelf.id(),
+                shelf.code(),
+                zone.code(),
+                tierLevel,
+                trimmedBatch,
+                request.expirationDate(),
+                request.quantity(),
+                0,
+                InventoryStatus.STORED,
+                now
+        );
+        inventoryItems.add(created);
+        return toInboundResponse(created, newWeight, newVolume, now);
+    }
+
+    @Override
+    public List<InventoryViewDto> getExpiredInventoryItems() {
+        LocalDate today = LocalDate.now(clock);
+        return inventoryItems.stream()
+                .filter(item -> item.quantity() > 0 && item.isExpired(today))
+                .sorted(Comparator.comparing(InventoryViewDto::expirationDate).thenComparing(InventoryViewDto::id))
+                .toList();
+    }
+
+    @Override
+    public List<AuditLogResponse> getScrapHistory() {
+        return scrapHistory.stream()
+                .sorted(Comparator.comparing(AuditLogResponse::createdAt).reversed())
+                .toList();
+    }
+
+    @Override
+    public AuditLogResponse scrapInventory(ScrapRequest request) {
+        if (request.reason() == null || request.reason().trim().isEmpty()) {
+            throw new IllegalArgumentException("A selejtezés indoklása kötelező.");
+        }
+        for (int i = 0; i < inventoryItems.size(); i++) {
+            InventoryViewDto existing = inventoryItems.get(i);
+            if (existing.id().equals(request.inventoryId())) {
+                int available = existing.getAvailableQuantity();
+                if (request.quantity() <= 0) {
+                    throw new IllegalArgumentException("A selejtezendő mennyiségnek pozitívnak kell lennie.");
+                }
+                if (request.quantity() > available) {
+                    throw new IllegalArgumentException(
+                            "A selejtezendő mennyiség (" + request.quantity()
+                                    + " db) meghaladja a nem lefoglalt elérhető készletet (" + available + " db)."
+                    );
+                }
+
+                int remainingQuantity = existing.quantity() - request.quantity();
+                InventoryStatus newStatus = remainingQuantity == 0 ? InventoryStatus.DEPLETED : existing.status();
+                InventoryViewDto updated = new InventoryViewDto(
+                        existing.id(),
+                        existing.productId(),
+                        existing.productSku(),
+                        existing.productName(),
+                        existing.requiredZoneType(),
+                        existing.shelfId(),
+                        existing.shelfCode(),
+                        existing.zoneCode(),
+                        existing.tierLevel(),
+                        existing.batchNumber(),
+                        existing.expirationDate(),
+                        remainingQuantity,
+                        existing.reservedQuantity(),
+                        newStatus,
+                        existing.receivedAt()
+                );
+                inventoryItems.set(i, updated);
+
+                ProductResponse product = getProductById(existing.productId());
+                ShelfResponse shelf = getShelfById(existing.shelfId());
+                BigDecimal removedWeight = product.unitWeightKg().multiply(BigDecimal.valueOf(request.quantity()));
+                BigDecimal removedVolume = product.unitVolumeM3().multiply(BigDecimal.valueOf(request.quantity()));
+                BigDecimal newWeight = shelf.currentWeightKg().subtract(removedWeight).max(ValidationConstants.ZERO_WEIGHT);
+                BigDecimal newVolume = shelf.currentVolumeM3().subtract(removedVolume).max(ValidationConstants.ZERO_VOLUME);
+
+                Instant now = Instant.now(clock);
+                updateShelfLoad(shelf.id(), newWeight, newVolume, now);
+
+                AuditLogResponse entry = new AuditLogResponse(
+                        nextScrapId.getAndIncrement(),
+                        MovementType.SCRAP,
+                        existing.productId(),
+                        existing.productSku(),
+                        existing.productName(),
+                        existing.id(),
+                        existing.shelfId(),
+                        existing.shelfCode(),
+                        existing.tierLevel(),
+                        null,
+                        null,
+                        null,
+                        request.quantity(),
+                        request.reason().trim(),
+                        null,
+                        1L,
+                        getCurrentUsername(),
+                        now
+                );
+                scrapHistory.add(entry);
+                return entry;
+            }
+        }
+        throw ResourceNotFoundException.of("InventoryItem", request.inventoryId());
+    }
+
+    private void updateShelfLoad(Long shelfId, BigDecimal newWeight, BigDecimal newVolume, Instant now) {
+        for (int i = 0; i < shelves.size(); i++) {
+            ShelfResponse existing = shelves.get(i);
+            if (existing.id().equals(shelfId)) {
+                shelves.set(i, new ShelfResponse(
+                        existing.id(),
+                        existing.zoneId(),
+                        existing.zoneCode(),
+                        existing.code(),
+                        existing.storageType(),
+                        existing.maxTiers(),
+                        existing.maxWeightKg(),
+                        existing.maxVolumeM3(),
+                        newWeight,
+                        newVolume,
+                        existing.active(),
+                        existing.createdAt(),
+                        now
+                ));
+                return;
+            }
+        }
+    }
+
+    private InboundResponse toInboundResponse(
+            InventoryViewDto item,
+            BigDecimal currentShelfWeightKg,
+            BigDecimal currentShelfVolumeM3,
+            Instant timestamp) {
+        return new InboundResponse(
+                item.id(),
+                item.productId(),
+                item.productSku(),
+                item.productName(),
+                item.shelfId(),
+                item.shelfCode(),
+                item.tierLevel(),
+                item.batchNumber(),
+                item.expirationDate(),
+                item.quantity(),
+                currentShelfWeightKg,
+                currentShelfVolumeM3,
+                item.status(),
+                timestamp
+        );
     }
 }
