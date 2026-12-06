@@ -21,6 +21,7 @@
             <a class="nav-link" th:classappend="${activeMenu == 'products'} ? ' active' : ''" th:href="@{/admin/products}"><i class="bi bi-boxes"></i> Terméktörzs</a>
             <a class="nav-link" th:classappend="${activeMenu == 'warehouses'} ? ' active' : ''" th:href="@{/admin/warehouses}"><i class="bi bi-diagram-3"></i> Raktárstruktúra</a>
             <a class="nav-link" th:classappend="${activeMenu == 'inventory'} ? ' active' : ''" th:href="@{/admin/inventory}"><i class="bi bi-clipboard-data"></i> Leltár & Készlet</a>
+            <a class="nav-link" th:classappend="${activeMenu == 'reports'} ? ' active' : ''" th:href="@{/admin/reports/print-sheet}"><i class="bi bi-file-earmark-pdf"></i> Leltárív & PDF</a>
             <a class="nav-link" th:classappend="${activeMenu == 'scrap'} ? ' active' : ''" th:href="@{/admin/scrap}"><i class="bi bi-trash3"></i> Selejtezések</a>
             <a class="nav-link" th:classappend="${activeMenu == 'audit'} ? ' active' : ''" th:href="@{/admin/audit}"><i class="bi bi-journal-text"></i> Mozgásnapló</a>
             <a class="nav-link" th:classappend="${activeMenu == 'users'} ? ' active' : ''" th:href="@{/admin/users}"><i class="bi bi-people"></i> Felhasználók</a>
