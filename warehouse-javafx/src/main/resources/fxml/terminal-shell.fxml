@@ -34,7 +34,7 @@
             <Button text="F4 Áthelyezés" onAction="#onOpenTransfer"/>
             <Region HBox.hgrow="ALWAYS"/>
             <Button text="F8 Szkenner szimuláció" onAction="#onSimulateScan"/>
-            <Button text="F12 Kilépés" onAction="#onLogout"/>
+            <Button fx:id="logoutButton" text="F12 Kilépés" onAction="#onLogout"/>
         </HBox>
     </bottom>
 </BorderPane>

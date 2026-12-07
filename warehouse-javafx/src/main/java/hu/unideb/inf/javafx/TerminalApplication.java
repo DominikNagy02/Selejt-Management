@@ -1,5 +1,13 @@
 package hu.unideb.inf.javafx;
 
+import javafx.application.Platform;
+import javafx.scene.layout.Region;
+import javafx.geometry.Insets;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
+import javafx.stage.StageStyle;
 import hu.unideb.inf.javafx.controller.InboundController;
 import hu.unideb.inf.javafx.controller.LoginController;
 import hu.unideb.inf.javafx.controller.TaskExecutionController;
@@ -37,6 +45,7 @@ public class TerminalApplication extends Application {
     private InboundController activeInboundController;
     private TaskExecutionController activeTaskController;
     private TransferController activeTransferController;
+    private Stage helpDialog;
 
     @Override
     public void start(Stage stage) throws IOException {
@@ -52,9 +61,7 @@ public class TerminalApplication extends Application {
 
         shell.setActionHandler(action -> {
             switch (action) {
-                case HELP -> shell.setStatusMessage(
-                        "F2: Bevételezés | F3: Feladatok | F4: Áthelyezés | F5: Frissít | F6: Ajánlás | F7/F9: Elfogad/Lezár | F8: Szken | ESC: Töröl | F12: Kilép"
-                );
+                case HELP -> toggleHelpDialog(stage);
                 case OPEN_INBOUND -> {
                     if (requireAuth(shell, "A bevételezéshez előbb jelentkezz be!")) {
                         openInboundSafe(shell);
@@ -93,6 +100,10 @@ public class TerminalApplication extends Application {
                 case SIMULATE_SCAN -> triggerSimulatedScan(shell);
                 case CANCEL -> handleEscape(shell);
                 case LOGOUT -> {
+                    if (!session.isAuthenticated()) {
+                        Platform.exit();
+                        return;
+                    }
                     scannerBuffer.reset();
                     session.clear();
                     clearActiveViews();
@@ -298,6 +309,68 @@ public class TerminalApplication extends Application {
 
     private WmsTerminalApi activeApi() {
         return demoMode ? mockApi : httpApi;
+    }
+
+    private void toggleHelpDialog(Stage owner) {
+        if (helpDialog != null && helpDialog.isShowing()) {
+            helpDialog.close();
+            return;
+        }
+
+        if (helpDialog == null) {
+            Stage dialog = new Stage(StageStyle.UTILITY);
+            dialog.initOwner(owner);
+            dialog.initModality(Modality.WINDOW_MODAL);
+            dialog.setTitle("Gyorsbillentyűk (F1)");
+            dialog.setResizable(false);
+
+            Label title = new Label("SMART WMS TERMINÁL – GYORSBILLENTYŰK");
+            title.getStyleClass().add("status-title");
+
+            Label shortcuts = new Label("""
+            F1   – Súgó megnyitása / bezárása
+            F2   – Bevételezés
+            F3   – Feladatlista (Komissiózás)
+            F4   – Készletáthelyezés
+            F5   – Feladatlista frissítése
+            F6   – Polcajánlás lekérése (Bevételezés)
+            F7   – Kijelölt feladat elfogadása
+            F8   – Vonalkód / polc szkenner szimuláció
+            F9   – Kijelölt feladat lezárása
+            F12  – Kijelentkezés
+            ESC  – Aktív űrlap mezőinek törlése""");
+            shortcuts.setWrapText(true);
+            shortcuts.setMinHeight(Region.USE_PREF_SIZE);
+
+            Button closeButton = new Button("Bezárás (F1 / ESC)");
+            closeButton.getStyleClass().add("primary-button");
+            closeButton.setOnAction(e -> dialog.close());
+
+            VBox root = new VBox(12, title, shortcuts, closeButton);
+            root.setPadding(new Insets(18));
+            root.setPrefWidth(420);
+
+            Scene helpScene = new Scene(root);
+            var cssUrl = TerminalApplication.class.getResource("/css/terminal.css");
+            if (cssUrl != null) {
+                helpScene.getStylesheets().add(cssUrl.toExternalForm());
+            }
+
+            helpScene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.getCode() == KeyCode.F1 || event.getCode() == KeyCode.ESCAPE) {
+                    event.consume();
+                    dialog.close();
+                }
+            });
+
+            dialog.setScene(helpScene);
+            this.helpDialog = dialog;
+
+        }
+
+        helpDialog.show();
+        helpDialog.sizeToScene();
+        helpDialog.toFront();
     }
 
     public static void main(String[] args) {
