@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="hu" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(~{::main-body}, ~{::title})}">
+<head>
+    <title th:text="${isEdit} ? 'Smart WMS - Polc Szerkesztése' : 'Smart WMS - Új Polc Rögzítése'">Smart WMS - Polc Űrlap</title>
+</head>
+<body>
+<div th:fragment="main-body">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="fw-bold text-dark mb-0" th:text="${isEdit} ? 'Polc Szerkesztése' : 'Új Polc Rögzítése'">Új Polc Rögzítése</h3>
+            <p class="text-muted small mb-0">Állítsa be a polc zónáját, tárolási típusát, szintjeit és fizikai kapacitáskorlátait (FR-01, FR-05).</p>
+        </div>
+        <div>
+            <a th:href="@{/admin/warehouses}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-left me-1"></i> Vissza a raktárstruktúrához
+            </a>
+        </div>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-12 col-xl-10">
+            <div class="card border-0 shadow-sm rounded-3 p-4">
+
+                <div th:if="${#fields.hasErrors('${shelfRequest.*}')}" class="alert alert-danger mb-4" role="alert">
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-exclamation-triangle-fill fs-5 me-2"></i>
+                        <div>
+                            <strong>Kérjük, javítsa az űrlapon jelzett hibákat!</strong>
+                            <div class="small">Egy vagy több megadott mező érvénytelen adatot tartalmaz.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <form th:action="${isEdit} ? @{/admin/warehouses/shelves/{id}(id=${shelfId})} : @{/admin/warehouses/shelves}"
+                      th:object="${shelfRequest}"
+                      method="post"
+                      novalidate>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-12">
+                            <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                                <i class="bi bi-bookshelf me-1"></i> Elhelyezés és Azonosítás
+                            </h5>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="zoneId" class="form-label fw-semibold">
+                                Tárolózóna <span class="text-danger">*</span>
+                            </label>
+                            <select id="zoneId"
+                                    th:field="*{zoneId}"
+                                    class="form-select"
+                                    th:errorclass="is-invalid">
+                                <option value="">-- Válasszon zónát --</option>
+                                <option th:each="z : ${zones}"
+                                        th:value="${z.id}"
+                                        th:text="|${z.code} - ${z.name} (${z.zoneType})|">Z-NORM-A</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('zoneId')}" th:errors="*{zoneId}">
+                                Zóna kiválasztása kötelező
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="code" class="form-label fw-semibold">
+                                Polckód / Vonalkód <span class="text-danger">*</span>
+                            </label>
+                            <input type="text"
+                                   id="code"
+                                   th:field="*{code}"
+                                   class="form-control font-monospace"
+                                   th:errorclass="is-invalid"
+                                   placeholder="pl. A-01-2">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('code')}" th:errors="*{code}">
+                                Hibás polckód
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="storageType" class="form-label fw-semibold">
+                                Tárolási mód <span class="text-danger">*</span>
+                            </label>
+                            <select id="storageType"
+                                    th:field="*{storageType}"
+                                    class="form-select"
+                                    th:errorclass="is-invalid">
+                                <option th:each="st : ${storageTypes}"
+                                        th:value="${st}"
+                                        th:text="${st.name() == 'RACK'} ? 'RACK (Állványos polc)' : 'GROUND (Földi tömbtárolás)'">RACK</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('storageType')}" th:errors="*{storageType}">
+                                Hibás tárolási mód
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="maxTiers" class="form-label fw-semibold">
+                                Maximális szintek száma <span class="text-danger">*</span>
+                            </label>
+                            <input type="number"
+                                   min="1"
+                                   id="maxTiers"
+                                   th:field="*{maxTiers}"
+                                   class="form-control"
+                                   th:errorclass="is-invalid"
+                                   placeholder="1">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('maxTiers')}" th:errors="*{maxTiers}">
+                                Legalább 1 szint szükséges
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-12">
+                            <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                                <i class="bi bi-speedometer me-1"></i> Kapacitáskorlátok (FR-05)
+                            </h5>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="maxWeightKg" class="form-label fw-semibold">
+                                Maximális teherbírás (kg) <span class="text-danger">*</span>
+                            </label>
+                            <div class="input-group">
+                                <input type="number"
+                                       step="0.001"
+                                       min="0.001"
+                                       id="maxWeightKg"
+                                       th:field="*{maxWeightKg}"
+                                       class="form-control"
+                                       th:errorclass="is-invalid"
+                                       placeholder="1000.000">
+                                <span class="input-group-text">kg</span>
+                                <div class="invalid-feedback" th:if="${#fields.hasErrors('maxWeightKg')}" th:errors="*{maxWeightKg}">
+                                    A maximális súlynak 0-nál nagyobbnak kell lennie
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label for="maxVolumeM3" class="form-label fw-semibold">
+                                Maximális térfogat (m³) <span class="text-danger">*</span>
+                            </label>
+                            <div class="input-group">
+                                <input type="number"
+                                       step="0.000001"
+                                       min="0.000001"
+                                       id="maxVolumeM3"
+                                       th:field="*{maxVolumeM3}"
+                                       class="form-control"
+                                       th:errorclass="is-invalid"
+                                       placeholder="3.000000">
+                                <span class="input-group-text">m³</span>
+                                <div class="invalid-feedback" th:if="${#fields.hasErrors('maxVolumeM3')}" th:errors="*{maxVolumeM3}">
+                                    A maximális térfogatnak 0-nál nagyobbnak kell lennie
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input"
+                                       type="checkbox"
+                                       role="switch"
+                                       id="active"
+                                       th:field="*{active}">
+                                <label class="form-check-label fw-semibold" for="active">
+                                    Aktív polc (elérhető bevételezéshez és áthelyezéshez)
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2 border-top pt-3">
+                        <a th:href="@{/admin/warehouses}" class="btn btn-outline-secondary">
+                            Mégse
+                        </a>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-check-lg me-1"></i> Mentés
+                        </button>
+                    </div>
+
+                </form>
+
+            </div>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

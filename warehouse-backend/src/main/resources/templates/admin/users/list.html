@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="hu" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(~{::main-body}, ~{::title})}">
+<head>
+    <title>Smart WMS - Felhasználók &amp; Jogosultságok</title>
+</head>
+<body>
+<div th:fragment="main-body">
+
+    <div th:if="${successMessage}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <span th:text="${successMessage}">Művelet sikeres!</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <h3 class="fw-bold text-dark mb-0">Felhasználók &amp; Jogosultságok (RBAC)</h3>
+            <p class="text-muted small mb-0">Felhasználói fiókok létrehozása, szerepkör-kezelés és fiókok aktiválása/inaktiválása (FR-13)</p>
+        </div>
+        <div class="d-flex gap-2">
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2"
+                  th:text="|Összes fiók: ${totalUsers}|">Összes fiók: 4</span>
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2"
+                  th:text="|Aktív: ${activeUsers}|">Aktív: 3</span>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Felhasználók listája -->
+        <div class="col-12 col-xl-8">
+            <div class="card border-0 shadow-sm rounded-3 overflow-hidden">
+                <div class="card-header bg-white border-bottom py-3">
+                    <h5 class="fw-bold text-dark mb-0">
+                        <i class="bi bi-people me-1"></i> Regisztrált Felhasználók
+                    </h5>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">Felhasználónév</th>
+                                <th scope="col">Teljes név</th>
+                                <th scope="col">Szerepkör</th>
+                                <th scope="col">Státusz</th>
+                                <th scope="col" class="text-end">Művelet</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="u : ${users}">
+                                <td>
+                                    <span class="fw-bold font-monospace" th:text="${u.username}">admin</span>
+                                </td>
+                                <td th:text="${u.fullName}">Rendszer Adminisztrátor</td>
+                                <td>
+                                    <span th:if="${u.role.name() == 'ADMIN'}"
+                                          class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                        <i class="bi bi-shield-lock me-1"></i> ADMIN
+                                    </span>
+                                    <span th:if="${u.role.name() == 'DISPATCHER'}"
+                                          class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                                        <i class="bi bi-clipboard-check me-1"></i> DISPATCHER
+                                    </span>
+                                    <span th:if="${u.role.name() == 'WORKER'}"
+                                          class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">
+                                        <i class="bi bi-person-badge me-1"></i> WORKER
+                                    </span>
+                                </td>
+                                <td>
+                                    <span th:if="${u.active}" class="badge bg-success-subtle text-success">Aktív</span>
+                                    <span th:unless="${u.active}" class="badge bg-secondary-subtle text-muted">Inaktív</span>
+                                </td>
+                                <td class="text-end">
+                                    <form th:action="@{/admin/users/{id}/toggle(id=${u.id})}" method="post" class="d-inline">
+                                        <button type="submit"
+                                                class="btn btn-sm"
+                                                th:classappend="${u.active} ? 'btn-outline-warning' : 'btn-outline-success'">
+                                            <i class="bi" th:classappend="${u.active} ? 'bi-person-slash' : 'bi-person-check'"></i>
+                                            <span class="ms-1" th:text="${u.active} ? 'Inaktiválás' : 'Aktiválás'">Inaktiválás</span>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                            <tr th:if="${#lists.isEmpty(users)}">
+                                <td colspan="5" class="text-center py-4 text-muted">
+                                    Nincs regisztrált felhasználó.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Új felhasználó űrlap -->
+        <div class="col-12 col-xl-4">
+            <div class="card border-0 shadow-sm rounded-3 p-4">
+                <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                    <i class="bi bi-person-plus me-1"></i> Új Felhasználó
+                </h5>
+
+                <div th:if="${errorMessage}" class="alert alert-danger mb-3" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                    <span th:text="${errorMessage}">Üzleti hiba</span>
+                </div>
+
+                <div th:if="${#fields.hasErrors('${userCreateRequest.*}')}" class="alert alert-danger mb-3" role="alert">
+                    <strong>Kérjük, javítsa az űrlapon jelzett hibákat!</strong>
+                    <div class="small">Ellenőrizze a felhasználónevet, jelszót (min. 8 karakter) és szerepkört.</div>
+                </div>
+
+                <form th:action="@{/admin/users}"
+                      th:object="${userCreateRequest}"
+                      method="post"
+                      novalidate>
+
+                    <div class="mb-3">
+                        <label for="username" class="form-label fw-semibold">
+                            Felhasználónév <span class="text-danger">*</span>
+                        </label>
+                        <input type="text"
+                               id="username"
+                               th:field="*{username}"
+                               class="form-control font-monospace"
+                               th:errorclass="is-invalid"
+                               placeholder="pl. kiss.peter">
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('username')}" th:errors="*{username}">
+                            Felhasználónév kötelező.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="fullName" class="form-label fw-semibold">
+                            Teljes név <span class="text-danger">*</span>
+                        </label>
+                        <input type="text"
+                               id="fullName"
+                               th:field="*{fullName}"
+                               class="form-control"
+                               th:errorclass="is-invalid"
+                               placeholder="pl. Kiss Péter">
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('fullName')}" th:errors="*{fullName}">
+                            Teljes név kötelező.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="password" class="form-label fw-semibold">
+                            Jelszó (min. 8 karakter) <span class="text-danger">*</span>
+                        </label>
+                        <input type="password"
+                               id="password"
+                               th:field="*{password}"
+                               class="form-control"
+                               th:errorclass="is-invalid"
+                               placeholder="••••••••">
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('password')}" th:errors="*{password}">
+                            A jelszónak legalább 8 karakter hosszúnak kell lennie.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="role" class="form-label fw-semibold">
+                            Szerepkör <span class="text-danger">*</span>
+                        </label>
+                        <select id="role"
+                                th:field="*{role}"
+                                class="form-select"
+                                th:errorclass="is-invalid">
+                            <option th:each="r : ${roles}"
+                                    th:value="${r}"
+                                    th:text="${r}">WORKER</option>
+                        </select>
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('role')}" th:errors="*{role}">
+                            Szerepkör kötelező.
+                        </div>
+                    </div>
+
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               role="switch"
+                               id="active"
+                               th:field="*{active}">
+                        <label class="form-check-label fw-semibold" for="active">
+                            Aktív felhasználói fiók
+                        </label>
+                    </div>
+
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-check-lg me-1"></i> Felhasználó létrehozása
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>
