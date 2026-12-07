@@ -1,5 +1,7 @@
 package hu.unideb.inf.backend.controller;
 
+import hu.unideb.inf.backend.security.ProblemDetailAccessDeniedHandler;
+import hu.unideb.inf.backend.security.ProblemDetailAuthenticationEntryPoint;
 import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
 import hu.unideb.inf.core.exception.WmsBusinessException;
 import jakarta.persistence.OptimisticLockException;
@@ -16,6 +18,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -51,6 +55,7 @@ public class GlobalExceptionHandler {
     public static final String DATA_INTEGRITY_ERROR_TITLE = "Data Integrity Violation";
     public static final String DATA_INTEGRITY_ERROR_DETAIL =
             "Adatintegritási ütközés miatt a művelet nem hajtható végre.";
+    public static final String BAD_CREDENTIALS_DETAIL = "Hibás felhasználónév vagy jelszó.";
     public static final String MALFORMED_REQUEST_CODE = "malformed-request";
     public static final String MALFORMED_REQUEST_TITLE = "Malformed Request";
     public static final String MALFORMED_REQUEST_DETAIL =
@@ -69,6 +74,34 @@ public class GlobalExceptionHandler {
 
     public GlobalExceptionHandler(Clock clock) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ProblemDetail handleAuthenticationException(
+            AuthenticationException ex,
+            HttpServletRequest request
+    ) {
+        return problem(
+                HttpStatus.UNAUTHORIZED,
+                ProblemDetailAuthenticationEntryPoint.ERROR_CODE,
+                ProblemDetailAuthenticationEntryPoint.ERROR_TITLE,
+                BAD_CREDENTIALS_DETAIL,
+                request
+        );
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDeniedException(
+            AccessDeniedException ex,
+            HttpServletRequest request
+    ) {
+        return problem(
+                HttpStatus.FORBIDDEN,
+                ProblemDetailAccessDeniedHandler.ERROR_CODE,
+                ProblemDetailAccessDeniedHandler.ERROR_TITLE,
+                ProblemDetailAccessDeniedHandler.ERROR_DETAIL,
+                request
+        );
     }
 
     @ExceptionHandler({OptimisticLockingFailureException.class, OptimisticLockException.class})
