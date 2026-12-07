@@ -1,6 +1,7 @@
 package hu.unideb.inf.backend.security;
 
 import hu.unideb.inf.backend.config.SecurityConfig;
+import hu.unideb.inf.backend.controller.GlobalExceptionHandler;
 import hu.unideb.inf.core.enums.Role;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -48,6 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = {SecurityConfigTest.TestApiController.class, SecurityConfigTest.TestAdminController.class})
 @Import({
         SecurityConfig.class,
+        GlobalExceptionHandler.class,
         SecurityConfigTest.TestApiController.class,
         SecurityConfigTest.TestAdminController.class,
         SecurityConfigTest.FixedClockConfig.class
@@ -142,6 +145,63 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/v1/tasks/my-tasks")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + dispatcherToken))
                 .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/audit-log")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + dispatcherToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("audit-log-ok"));
+
+        mockMvc.perform(get("/api/v1/audit-log/events")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + dispatcherToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("audit-events-ok"));
+
+        mockMvc.perform(get("/api/v1/audit-log")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + workerToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden"));
+
+        mockMvc.perform(get("/api/v1/audit-log/events")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + workerToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden"));
+
+        mockMvc.perform(get("/api/v1/reports/inventory-summary")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + dispatcherToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("reports-ok"));
+
+        mockMvc.perform(get("/api/v1/reports/inventory-summary")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + workerToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void mapsPreAuthorizeAccessDeniedTo403ProblemDetailInsteadOf500() throws Exception {
+        String adminToken = jwtTokenService.generateToken("admin", Role.ADMIN);
+        String workerToken = jwtTokenService.generateToken("worker", Role.WORKER);
+
+        mockMvc.perform(get("/api/v1/method-secured")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string("method-admin-ok"));
+
+        mockMvc.perform(get("/api/v1/method-secured")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + workerToken))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden"))
+                .andExpect(jsonPath("$.title").value("Forbidden"))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.detail").value("Nincs jogosultsága a kért művelet végrehajtásához."))
+                .andExpect(jsonPath("$.instance").value("/api/v1/method-secured"))
+                .andExpect(jsonPath("$.timestamp").value("2026-10-20T14:30:00Z"));
+
+        mockMvc.perform(get("/api/v1/method-secured"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/unauthorized"))
+                .andExpect(jsonPath("$.status").value(401));
     }
 
     @Test
@@ -163,6 +223,21 @@ class SecurityConfigTest {
     @WithMockUser(roles = "WORKER")
     void deniesWorkerOnAdminWebRoutes() throws Exception {
         mockMvc.perform(get("/admin/dashboard"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void allowsAdminOnAdminUsersWebRoute() throws Exception {
+        mockMvc.perform(get("/admin/users"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("admin-users-ok"));
+    }
+
+    @Test
+    @WithMockUser(roles = "DISPATCHER")
+    void deniesDispatcherOnAdminUsersWebRoute() throws Exception {
+        mockMvc.perform(get("/admin/users"))
                 .andExpect(status().isForbidden());
     }
 
@@ -216,6 +291,27 @@ class SecurityConfigTest {
         public String myTasks() {
             return "my-tasks-ok";
         }
+
+        @GetMapping("/api/v1/audit-log")
+        public String auditLog() {
+            return "audit-log-ok";
+        }
+
+        @GetMapping("/api/v1/audit-log/events")
+        public String auditEvents() {
+            return "audit-events-ok";
+        }
+
+        @GetMapping("/api/v1/reports/inventory-summary")
+        public String reportsSummary() {
+            return "reports-ok";
+        }
+
+        @GetMapping("/api/v1/method-secured")
+        @PreAuthorize("hasRole('ADMIN')")
+        public String methodSecured() {
+            return "method-admin-ok";
+        }
     }
 
     @Controller
@@ -225,6 +321,12 @@ class SecurityConfigTest {
         @ResponseBody
         public String dashboard() {
             return "admin-ok";
+        }
+
+        @GetMapping("/admin/users")
+        @ResponseBody
+        public String adminUsers() {
+            return "admin-users-ok";
         }
     }
 

@@ -13,6 +13,7 @@ import hu.unideb.inf.core.enums.MovementType;
 import hu.unideb.inf.core.enums.ZoneType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
@@ -37,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = {AuditLogController.class, ReportController.class})
+@AutoConfigureMockMvc(addFilters = false)
 @Import({GlobalExceptionHandler.class, ClockConfig.class})
 class AuditAndReportControllerTest {
 

@@ -130,9 +130,13 @@ class JwtTokenServiceTest {
     }
 
     @Test
-    void rejectsInvalidArgumentsWhenGeneratingToken() {
+    void rejectsInvalidArgumentsWhenGeneratingTokenAndValidatesSecretByteLength() {
         assertThrows(IllegalArgumentException.class, () -> jwtTokenService.generateToken(null, Role.ADMIN));
         assertThrows(IllegalArgumentException.class, () -> jwtTokenService.generateToken("  ", Role.ADMIN));
         assertThrows(NullPointerException.class, () -> jwtTokenService.generateToken("admin", null));
+
+        assertTrue(new JwtProperties(SECRET, EXPIRATION_SECONDS).isSecretAtLeast32Bytes());
+        assertTrue(new JwtProperties(null, EXPIRATION_SECONDS).isSecretAtLeast32Bytes());
+        assertFalse(new JwtProperties("too-short-secret", EXPIRATION_SECONDS).isSecretAtLeast32Bytes());
     }
 }

@@ -101,7 +101,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/unauthorized"))
                 .andExpect(jsonPath("$.title").value("Unauthorized"))
                 .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.detail").value("A felhasználói fiók inaktív."))
+                .andExpect(jsonPath("$.detail").value("Hibás felhasználónév vagy jelszó."))
                 .andExpect(jsonPath("$.instance").value("/api/v1/auth/login"))
                 .andExpect(jsonPath("$.timestamp").value("2026-10-20T14:30:00Z"));
     }

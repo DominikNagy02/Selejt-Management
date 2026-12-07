@@ -19,9 +19,9 @@ import java.util.Objects;
 
 public class ProblemDetailAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
-    private static final String ERROR_CODE = "unauthorized";
-    private static final String ERROR_TITLE = "Unauthorized";
-    private static final String ERROR_DETAIL = "Hitelesítés szükséges a kért erőforrás eléréséhez.";
+    public static final String ERROR_CODE = "unauthorized";
+    public static final String ERROR_TITLE = "Unauthorized";
+    public static final String ERROR_DETAIL = "Hitelesítés szükséges a kért erőforrás eléréséhez.";
 
     private final ObjectMapper objectMapper;
     private final Clock clock;

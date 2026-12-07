@@ -16,3 +16,8 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration,classpath:db/seed
+
+wms:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:smart-wms-dev-secret-key-at-least-32-chars-long-2026}

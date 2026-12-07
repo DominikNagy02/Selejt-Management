@@ -1,13 +1,20 @@
 package hu.unideb.inf.backend.controller;
 
+import hu.unideb.inf.backend.security.ProblemDetailAccessDeniedHandler;
+import hu.unideb.inf.backend.security.ProblemDetailAuthenticationEntryPoint;
 import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
 import hu.unideb.inf.core.exception.WmsBusinessException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -24,6 +31,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -36,6 +44,11 @@ public class GlobalExceptionHandler {
     public static final String OPTIMISTIC_LOCK_ERROR_TITLE = "Optimistic Lock Conflict";
     public static final String OPTIMISTIC_LOCK_ERROR_DETAIL =
             "Az erőforrás időközben módosult. Kérjük, frissítse az adatokat és próbálja újra.";
+    public static final String DATA_INTEGRITY_ERROR_CODE = "data-integrity-violation";
+    public static final String DATA_INTEGRITY_ERROR_TITLE = "Data Integrity Violation";
+    public static final String DATA_INTEGRITY_ERROR_DETAIL =
+            "Adatintegritási ütközés történt. A megadott érték valószínűleg már létezik vagy hivatkozott.";
+    public static final String BAD_CREDENTIALS_DETAIL = "Hibás felhasználónév vagy jelszó.";
     public static final String MALFORMED_REQUEST_CODE = "malformed-request";
     public static final String MALFORMED_REQUEST_TITLE = "Malformed Request";
     public static final String MALFORMED_REQUEST_DETAIL =
@@ -56,6 +69,34 @@ public class GlobalExceptionHandler {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
+    @ExceptionHandler(AuthenticationException.class)
+    public ProblemDetail handleAuthenticationException(
+            AuthenticationException ex,
+            HttpServletRequest request
+    ) {
+        return problem(
+                HttpStatus.UNAUTHORIZED,
+                ProblemDetailAuthenticationEntryPoint.ERROR_CODE,
+                ProblemDetailAuthenticationEntryPoint.ERROR_TITLE,
+                BAD_CREDENTIALS_DETAIL,
+                request
+        );
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDeniedException(
+            AccessDeniedException ex,
+            HttpServletRequest request
+    ) {
+        return problem(
+                HttpStatus.FORBIDDEN,
+                ProblemDetailAccessDeniedHandler.ERROR_CODE,
+                ProblemDetailAccessDeniedHandler.ERROR_TITLE,
+                ProblemDetailAccessDeniedHandler.ERROR_DETAIL,
+                request
+        );
+    }
+
     @ExceptionHandler({OptimisticLockingFailureException.class, OptimisticLockException.class})
     public ProblemDetail handleOptimisticLockingFailure(
             Exception ex,
@@ -66,6 +107,20 @@ public class GlobalExceptionHandler {
                 OPTIMISTIC_LOCK_ERROR_CODE,
                 OPTIMISTIC_LOCK_ERROR_TITLE,
                 OPTIMISTIC_LOCK_ERROR_DETAIL,
+                request
+        );
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrityViolation(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request
+    ) {
+        return problem(
+                HttpStatus.CONFLICT,
+                DATA_INTEGRITY_ERROR_CODE,
+                DATA_INTEGRITY_ERROR_TITLE,
+                DATA_INTEGRITY_ERROR_DETAIL,
                 request
         );
     }
@@ -188,17 +243,23 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ProblemDetail handleMethodNotAllowed(
+    public ResponseEntity<ProblemDetail> handleMethodNotAllowed(
             HttpRequestMethodNotSupportedException ex,
             HttpServletRequest request
     ) {
-        return problem(
+        ProblemDetail pd = problem(
                 HttpStatus.METHOD_NOT_ALLOWED,
                 METHOD_NOT_ALLOWED_CODE,
                 METHOD_NOT_ALLOWED_TITLE,
                 "A HTTP metódus nem támogatott ezen a végponton: " + ex.getMethod(),
                 request
         );
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
+        Set<HttpMethod> supportedMethods = ex.getSupportedHttpMethods();
+        if (supportedMethods != null && !supportedMethods.isEmpty()) {
+            builder.allow(supportedMethods.toArray(HttpMethod[]::new));
+        }
+        return builder.body(pd);
     }
 
     @ExceptionHandler(Exception.class)

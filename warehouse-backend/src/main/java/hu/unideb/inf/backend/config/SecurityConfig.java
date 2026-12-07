@@ -101,7 +101,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/tasks/*").hasAnyRole("ADMIN", "DISPATCHER", "WORKER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/tasks/*/cancel").hasAnyRole("ADMIN", "DISPATCHER", "WORKER")
                         .requestMatchers("/api/v1/tasks/**").hasAnyRole("ADMIN", "DISPATCHER")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/audit-log", "/api/v1/reports/**").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers("/api/v1/audit-log/**", "/api/v1/reports/**").hasAnyRole("ADMIN", "DISPATCHER")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
@@ -114,6 +114,7 @@ public class SecurityConfig {
         return http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/login", "/error", "/css/**", "/js/**", "/images/**", "/webjars/**").permitAll()
+                        .requestMatchers("/admin/users/**").hasRole("ADMIN")
                         .requestMatchers("/admin/**").hasAnyRole("ADMIN", "DISPATCHER")
                         .anyRequest().authenticated()
                 )

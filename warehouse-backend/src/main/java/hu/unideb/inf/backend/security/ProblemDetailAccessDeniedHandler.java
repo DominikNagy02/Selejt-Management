@@ -19,9 +19,9 @@ import java.util.Objects;
 
 public class ProblemDetailAccessDeniedHandler implements AccessDeniedHandler {
 
-    private static final String ERROR_CODE = "forbidden";
-    private static final String ERROR_TITLE = "Forbidden";
-    private static final String ERROR_DETAIL = "Nincs jogosultsága a kért művelet végrehajtásához.";
+    public static final String ERROR_CODE = "forbidden";
+    public static final String ERROR_TITLE = "Forbidden";
+    public static final String ERROR_DETAIL = "Nincs jogosultsága a kért művelet végrehajtásához.";
 
     private final ObjectMapper objectMapper;
     private final Clock clock;

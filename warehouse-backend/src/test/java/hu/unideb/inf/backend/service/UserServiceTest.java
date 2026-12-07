@@ -2,17 +2,23 @@ package hu.unideb.inf.backend.service;
 
 import hu.unideb.inf.backend.model.entity.UserEntity;
 import hu.unideb.inf.backend.repository.UserRepository;
+import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.UserCreateRequest;
 import hu.unideb.inf.core.dto.UserResponse;
 import hu.unideb.inf.core.dto.UserUpdateRequest;
 import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
+import hu.unideb.inf.core.exception.ForbiddenOperationException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
@@ -24,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,8 +43,16 @@ class UserServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private AuditService auditService;
+
     @InjectMocks
     private UserService userService;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     void listsAndFiltersUsersByRoleAndSearchTerm() {
@@ -64,7 +80,10 @@ class UserServiceTest {
     }
 
     @Test
-    void createsUserWithTrimmedUsernameEncodedPasswordAndDefaultActiveTrue() {
+    void createsUserWithTrimmedUsernameEncodedPasswordDefaultActiveAndAuditEvent() {
+        UserEntity actor = buildUser(1L, "admin", "Rendszer Admin", Role.ADMIN, true);
+        authenticateAs("admin");
+        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(actor));
         when(userRepository.existsByUsername("jdoe")).thenReturn(false);
         when(passwordEncoder.encode("Secret123!")).thenReturn("$2a$10$encoded");
         when(userRepository.save(any(UserEntity.class))).thenAnswer(invocation -> {
@@ -80,11 +99,14 @@ class UserServiceTest {
         assertEquals("jdoe", created.username());
         assertEquals("John Doe", created.fullName());
         assertTrue(created.active());
+        verify(auditService).recordEvent("USER", 10L, "CREATE", "username=jdoe, role=DISPATCHER, active=true", 1L);
 
+        SecurityContextHolder.clearContext();
         UserResponse inactive = userService.createUser(
                 new UserCreateRequest("jdoe", "Secret123!", "John Doe", Role.WORKER, false)
         );
         assertFalse(inactive.active());
+        verify(auditService).recordEvent("USER", 10L, "CREATE", "username=jdoe, role=WORKER, active=false", null);
     }
 
     @Test
@@ -101,10 +123,11 @@ class UserServiceTest {
         assertEquals("User", ex.getResourceType());
         assertEquals("username", ex.getField());
         assertEquals("admin", ex.getValue());
+        verify(auditService, never()).recordEvent(any(), any(), any(), any(), any());
     }
 
     @Test
-    void updatesUserDetailsAndOptionalPassword() {
+    void updatesUserDetailsOptionalPasswordAndRecordsAuditEvent() {
         UserEntity existing = buildUser(2L, "worker", "Régi Név", Role.WORKER, true);
         when(userRepository.findById(2L)).thenReturn(Optional.of(existing));
         when(userRepository.findById(404L)).thenReturn(Optional.empty());
@@ -119,6 +142,7 @@ class UserServiceTest {
         assertEquals(Role.DISPATCHER, withoutPasswordChange.role());
         assertFalse(withoutPasswordChange.active());
         assertEquals("$2a$10$oldhash", existing.getPasswordHash());
+        verify(auditService).recordEvent("USER", 2L, "UPDATE", "username=worker, role=DISPATCHER, active=false", null);
 
         UserResponse withBlankPassword = userService.updateUser(
                 2L,
@@ -134,6 +158,58 @@ class UserServiceTest {
                 ResourceNotFoundException.class,
                 () -> userService.updateUser(404L, new UserUpdateRequest("X", null, Role.WORKER, true))
         );
+    }
+
+    @Test
+    void preventsDeactivatingOrDemotingSelfAndLastActiveAdmin() {
+        UserEntity admin1 = buildUser(1L, "admin1", "Első Admin", Role.ADMIN, true);
+        UserEntity admin2 = buildUser(2L, "admin2", "Második Admin", Role.ADMIN, true);
+
+        authenticateAs("admin1");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin1));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(admin2));
+
+        // Self deactivation and self demotion blocked
+        assertThrows(
+                ForbiddenOperationException.class,
+                () -> userService.updateUser(1L, new UserUpdateRequest("Első Admin", null, Role.ADMIN, false))
+        );
+        assertThrows(
+                ForbiddenOperationException.class,
+                () -> userService.updateUser(1L, new UserUpdateRequest("Első Admin", null, Role.DISPATCHER, true))
+        );
+
+        // Last active admin deactivation and demotion blocked
+        when(userRepository.countByRoleAndActiveTrue(Role.ADMIN)).thenReturn(1L);
+        assertThrows(
+                ForbiddenOperationException.class,
+                () -> userService.updateUser(2L, new UserUpdateRequest("Második Admin", null, Role.ADMIN, false))
+        );
+        assertThrows(
+                ForbiddenOperationException.class,
+                () -> userService.updateUser(2L, new UserUpdateRequest("Második Admin", null, Role.WORKER, true))
+        );
+
+        // Allowed when at least 2 active admins exist and target is not current user
+        when(userRepository.countByRoleAndActiveTrue(Role.ADMIN)).thenReturn(2L);
+        when(userRepository.findByUsername("admin1")).thenReturn(Optional.of(admin1));
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserResponse deactivated = userService.updateUser(
+                2L,
+                new UserUpdateRequest("Második Admin", null, Role.ADMIN, false)
+        );
+        assertFalse(deactivated.active());
+        verify(auditService).recordEvent("USER", 2L, "UPDATE", "username=admin2, role=ADMIN, active=false", 1L);
+    }
+
+    private static void authenticateAs(String username) {
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                username,
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
+        );
+        SecurityContextHolder.getContext().setAuthentication(auth);
     }
 
     private static UserEntity buildUser(Long id, String username, String fullName, Role role, boolean active) {
