@@ -2,6 +2,7 @@ package hu.unideb.inf.backend.service.masterdata;
 
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.WarehouseRequest;
@@ -23,13 +24,22 @@ public class WarehouseService {
 
     private final WarehouseRepository warehouseRepository;
     private final AuditService auditService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
 
-    public WarehouseService(WarehouseRepository warehouseRepository, AuditService auditService) {
+    public WarehouseService(
+            WarehouseRepository warehouseRepository,
+            AuditService auditService,
+            AuthenticatedUserProvider authenticatedUserProvider
+    ) {
         this.warehouseRepository = Objects.requireNonNull(
                 warehouseRepository,
                 "warehouseRepository must not be null"
         );
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.authenticatedUserProvider = Objects.requireNonNull(
+                authenticatedUserProvider,
+                "authenticatedUserProvider must not be null"
+        );
     }
 
     public PageResponse<WarehouseResponse> findAll(Boolean activeOnly, Pageable pageable) {
@@ -66,7 +76,7 @@ public class WarehouseService {
                 active
         );
         WarehouseEntity saved = warehouseRepository.save(entity);
-        auditService.recordEvent("WAREHOUSE", saved.getId(), "CREATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "CREATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -86,7 +96,7 @@ public class WarehouseService {
             entity.setActive(request.active());
         }
         WarehouseEntity saved = warehouseRepository.save(entity);
-        auditService.recordEvent("WAREHOUSE", saved.getId(), "UPDATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "UPDATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -95,8 +105,12 @@ public class WarehouseService {
         WarehouseEntity entity = getEntityOrThrow(id);
         entity.setActive(false);
         WarehouseEntity saved = warehouseRepository.save(entity);
-        auditService.recordEvent("WAREHOUSE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
+    }
+
+    private Long currentActorId() {
+        return authenticatedUserProvider.findCurrentUserId().orElse(null);
     }
 
     private WarehouseEntity getEntityOrThrow(Long id) {

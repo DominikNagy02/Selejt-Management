@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,6 +36,7 @@ public class ShelfController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
     public PageResponse<ShelfResponse> findAll(
             @RequestParam(name = "warehouseId", required = false) Long warehouseId,
             @RequestParam(name = "zoneId", required = false) Long zoneId,
@@ -45,22 +47,26 @@ public class ShelfController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
     public ShelfResponse findById(@PathVariable("id") Long id) {
         return shelfService.findById(id);
     }
 
     @GetMapping("/code/{code}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
     public ShelfResponse findByCode(@PathVariable("code") String code) {
         return shelfService.findByCode(code);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
     public ShelfResponse create(@Valid @RequestBody ShelfRequest request) {
         return shelfService.create(request);
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ShelfResponse update(
             @PathVariable("id") Long id,
             @Valid @RequestBody ShelfRequest request
@@ -69,6 +75,7 @@ public class ShelfController {
     }
 
     @PatchMapping("/{id}/deactivate")
+    @PreAuthorize("hasRole('ADMIN')")
     public ShelfResponse deactivate(@PathVariable("id") Long id) {
         return shelfService.deactivate(id);
     }

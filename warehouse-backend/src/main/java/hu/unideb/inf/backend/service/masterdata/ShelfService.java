@@ -7,6 +7,7 @@ import hu.unideb.inf.backend.model.entity.ZoneEntity;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ShelfRequest;
@@ -37,12 +38,14 @@ public class ShelfService {
     private final ZoneRepository zoneRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final AuditService auditService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
 
     public ShelfService(
             ShelfRepository shelfRepository,
             ZoneRepository zoneRepository,
             InventoryItemRepository inventoryItemRepository,
-            AuditService auditService
+            AuditService auditService,
+            AuthenticatedUserProvider authenticatedUserProvider
     ) {
         this.shelfRepository = Objects.requireNonNull(
                 shelfRepository,
@@ -57,6 +60,10 @@ public class ShelfService {
                 "inventoryItemRepository must not be null"
         );
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.authenticatedUserProvider = Objects.requireNonNull(
+                authenticatedUserProvider,
+                "authenticatedUserProvider must not be null"
+        );
     }
 
     public PageResponse<ShelfResponse> findAll(
@@ -121,7 +128,7 @@ public class ShelfService {
                 active
         );
         ShelfEntity saved = shelfRepository.save(entity);
-        auditService.recordEvent("SHELF", saved.getId(), "CREATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("SHELF", saved.getId(), "CREATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -148,7 +155,7 @@ public class ShelfService {
             entity.setActive(request.active());
         }
         ShelfEntity saved = shelfRepository.save(entity);
-        auditService.recordEvent("SHELF", saved.getId(), "UPDATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("SHELF", saved.getId(), "UPDATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -157,8 +164,12 @@ public class ShelfService {
         ShelfEntity entity = getShelfOrThrow(id);
         entity.setActive(false);
         ShelfEntity saved = shelfRepository.save(entity);
-        auditService.recordEvent("SHELF", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("SHELF", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
+    }
+
+    private Long currentActorId() {
+        return authenticatedUserProvider.findCurrentUserId().orElse(null);
     }
 
     private void validateDimensions(ShelfRequest request) {

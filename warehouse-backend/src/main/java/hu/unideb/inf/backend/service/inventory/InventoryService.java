@@ -21,7 +21,9 @@ import hu.unideb.inf.core.exception.InsufficientStockException;
 import hu.unideb.inf.core.exception.InvalidTransferException;
 import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -84,37 +87,15 @@ public class InventoryService {
             InventoryStatus status,
             Pageable pageable
     ) {
-        if (shelfId == null && productId == null && lotId == null && status == null
-                && pageable != null && pageable.isPaged()) {
-            return PageMapper.fromPage(inventoryItemRepository.findAll(pageable).map(this::toResponse));
+        Specification<InventoryItemEntity> spec = buildSpecification(shelfId, productId, lotId, status);
+        if (pageable != null && pageable.isPaged()) {
+            return PageMapper.fromPage(inventoryItemRepository.findAll(spec, pageable).map(this::toResponse));
         }
 
-        List<InventoryItemEntity> candidates;
-        if (lotId != null && status != null) {
-            candidates = inventoryItemRepository.findByStatusAndLotId(status, lotId);
-        } else if (lotId != null) {
-            candidates = inventoryItemRepository.findByLotId(lotId);
-        } else if (shelfId != null) {
-            candidates = inventoryItemRepository.findByShelfId(shelfId);
-        } else if (productId != null) {
-            candidates = inventoryItemRepository.findByLotProductId(productId);
-        } else {
-            candidates = inventoryItemRepository.findAll();
-        }
-
-        List<InboundResponse> items = candidates.stream()
-                .filter(item -> shelfId == null || item.getShelf().getId().equals(shelfId))
-                .filter(item -> productId == null || item.getLot().getProduct().getId().equals(productId))
-                .filter(item -> lotId == null || item.getLot().getId().equals(lotId))
-                .filter(item -> status == null || item.getStatus() == status)
+        List<InboundResponse> items = inventoryItemRepository.findAll(spec).stream()
                 .map(this::toResponse)
                 .toList();
         return PageMapper.paginate(items, pageable);
-    }
-
-    @Transactional
-    public InboundResponse receive(InboundRequest request) {
-        return receive(request, null, null);
     }
 
     @Transactional
@@ -124,6 +105,7 @@ public class InventoryService {
 
     @Transactional
     public InboundResponse receive(InboundRequest request, Long performedBy, TaskEntity task) {
+        Objects.requireNonNull(performedBy, "performedBy must not be null");
         InboundValidationContext context = inboundValidator.validate(request);
         Instant now = Instant.now(clock);
 
@@ -167,17 +149,13 @@ public class InventoryService {
     }
 
     @Transactional
-    public InboundResponse transfer(TransferRequest request) {
-        return transfer(request, null, null);
-    }
-
-    @Transactional
     public InboundResponse transfer(TransferRequest request, Long performedBy) {
         return transfer(request, performedBy, null);
     }
 
     @Transactional
     public InboundResponse transfer(TransferRequest request, Long performedBy, TaskEntity task) {
+        Objects.requireNonNull(performedBy, "performedBy must not be null");
         TransferValidationContext context = transferValidator.validate(request);
 
         InventoryItemEntity sourceItem = context.sourceItem();
@@ -245,11 +223,6 @@ public class InventoryService {
     }
 
     @Transactional
-    public InboundResponse scrap(ScrapRequest request) {
-        return scrap(request, null, null);
-    }
-
-    @Transactional
     public InboundResponse scrap(ScrapRequest request, Long performedBy) {
         return scrap(request, performedBy, null);
     }
@@ -257,6 +230,7 @@ public class InventoryService {
     @Transactional
     public InboundResponse scrap(ScrapRequest request, Long performedBy, TaskEntity task) {
         Objects.requireNonNull(request, "request must not be null");
+        Objects.requireNonNull(performedBy, "performedBy must not be null");
         Instant now = Instant.now(clock);
 
         InventoryItemEntity item = inventoryItemRepository.findById(request.inventoryId())
@@ -428,6 +402,30 @@ public class InventoryService {
                 "A célhelyen lévő készlettétel (#" + existing.getId()
                         + ") BLOCKED státuszú, ezért nem bővíthető."
         );
+    }
+
+    private Specification<InventoryItemEntity> buildSpecification(
+            Long shelfId,
+            Long productId,
+            Long lotId,
+            InventoryStatus status
+    ) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (shelfId != null) {
+                predicates.add(cb.equal(root.get("shelf").get("id"), shelfId));
+            }
+            if (productId != null) {
+                predicates.add(cb.equal(root.get("lot").get("product").get("id"), productId));
+            }
+            if (lotId != null) {
+                predicates.add(cb.equal(root.get("lot").get("id"), lotId));
+            }
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
     }
 
     private InboundResponse toResponse(InventoryItemEntity item) {

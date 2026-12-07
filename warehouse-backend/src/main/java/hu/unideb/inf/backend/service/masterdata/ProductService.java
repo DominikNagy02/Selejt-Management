@@ -6,6 +6,7 @@ import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ProductRequest;
@@ -39,12 +40,14 @@ public class ProductService {
     private final InventoryItemRepository inventoryItemRepository;
     private final ShelfRepository shelfRepository;
     private final AuditService auditService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
 
     public ProductService(
             ProductRepository productRepository,
             InventoryItemRepository inventoryItemRepository,
             ShelfRepository shelfRepository,
-            AuditService auditService
+            AuditService auditService,
+            AuthenticatedUserProvider authenticatedUserProvider
     ) {
         this.productRepository = Objects.requireNonNull(
                 productRepository,
@@ -59,6 +62,10 @@ public class ProductService {
                 "shelfRepository must not be null"
         );
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.authenticatedUserProvider = Objects.requireNonNull(
+                authenticatedUserProvider,
+                "authenticatedUserProvider must not be null"
+        );
     }
 
     public PageResponse<ProductResponse> findAll(
@@ -137,7 +144,7 @@ public class ProductService {
                 active
         );
         ProductEntity saved = productRepository.save(entity);
-        auditService.recordEvent("PRODUCT", saved.getId(), "CREATED", "sku=" + saved.getSku(), null);
+        auditService.recordEvent("PRODUCT", saved.getId(), "CREATED", "sku=" + saved.getSku(), currentActorId());
         return toResponse(saved);
     }
 
@@ -171,7 +178,7 @@ public class ProductService {
             entity.setActive(request.active());
         }
         ProductEntity saved = productRepository.save(entity);
-        auditService.recordEvent("PRODUCT", saved.getId(), "UPDATED", "sku=" + saved.getSku(), null);
+        auditService.recordEvent("PRODUCT", saved.getId(), "UPDATED", "sku=" + saved.getSku(), currentActorId());
         return toResponse(saved);
     }
 
@@ -180,8 +187,12 @@ public class ProductService {
         ProductEntity entity = getProductOrThrow(id);
         entity.setActive(false);
         ProductEntity saved = productRepository.save(entity);
-        auditService.recordEvent("PRODUCT", saved.getId(), "DEACTIVATED", "sku=" + saved.getSku(), null);
+        auditService.recordEvent("PRODUCT", saved.getId(), "DEACTIVATED", "sku=" + saved.getSku(), currentActorId());
         return toResponse(saved);
+    }
+
+    private Long currentActorId() {
+        return authenticatedUserProvider.findCurrentUserId().orElse(null);
     }
 
     private void synchronizeLiveStockOnUpdate(

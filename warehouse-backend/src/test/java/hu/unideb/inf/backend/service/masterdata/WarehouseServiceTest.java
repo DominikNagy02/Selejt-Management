@@ -2,6 +2,7 @@ package hu.unideb.inf.backend.service.masterdata;
 
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.WarehouseRequest;
@@ -27,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,11 +41,15 @@ class WarehouseServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private AuthenticatedUserProvider authenticatedUserProvider;
+
     private WarehouseService warehouseService;
 
     @BeforeEach
     void setUp() {
-        warehouseService = new WarehouseService(warehouseRepository, auditService);
+        lenient().when(authenticatedUserProvider.findCurrentUserId()).thenReturn(Optional.of(42L));
+        warehouseService = new WarehouseService(warehouseRepository, auditService, authenticatedUserProvider);
     }
 
     @Test
@@ -94,6 +101,7 @@ class WarehouseServiceTest {
         assertEquals("Központi", created.name());
         assertNull(created.address());
         assertTrue(created.active());
+        verify(auditService).recordEvent("WAREHOUSE", 10L, "CREATED", "code=WH-01", 42L);
 
         when(warehouseRepository.existsByCode("WH-02")).thenReturn(false);
         WarehouseResponse createdInactive = warehouseService.create(

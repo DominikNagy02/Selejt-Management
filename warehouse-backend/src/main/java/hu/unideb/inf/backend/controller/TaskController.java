@@ -1,22 +1,23 @@
 package hu.unideb.inf.backend.controller;
 
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider.AuthenticatedActor;
 import hu.unideb.inf.backend.service.task.TaskService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.TaskCompleteRequest;
 import hu.unideb.inf.core.dto.TaskCreateRequest;
 import hu.unideb.inf.core.dto.TaskResponse;
-import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -29,12 +30,21 @@ import java.util.Objects;
 public class TaskController {
 
     private final TaskService taskService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
 
-    public TaskController(TaskService taskService) {
+    public TaskController(
+            TaskService taskService,
+            AuthenticatedUserProvider authenticatedUserProvider
+    ) {
         this.taskService = Objects.requireNonNull(taskService, "taskService must not be null");
+        this.authenticatedUserProvider = Objects.requireNonNull(
+                authenticatedUserProvider,
+                "authenticatedUserProvider must not be null"
+        );
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public PageResponse<TaskResponse> findAll(
             @RequestParam(name = "status", required = false) TaskStatus status,
             @RequestParam(name = "taskType", required = false) TaskType taskType,
@@ -47,53 +57,53 @@ public class TaskController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public TaskResponse create(
-            @Valid @RequestBody TaskCreateRequest request,
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
-    ) {
-        return taskService.create(request, userId);
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public TaskResponse create(@Valid @RequestBody TaskCreateRequest request) {
+        AuthenticatedActor actor = authenticatedUserProvider.requireCurrentActor();
+        return taskService.create(request, actor.userId());
     }
 
     @GetMapping("/my-tasks")
+    @PreAuthorize("hasAnyRole('ADMIN', 'WORKER')")
     public PageResponse<TaskResponse> findMyTasks(
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long workerId,
             @RequestParam(name = "status", required = false) TaskStatus status,
             @PageableDefault(size = 20) Pageable pageable
     ) {
-        return taskService.findMyTasks(workerId, status, pageable);
+        AuthenticatedActor actor = authenticatedUserProvider.requireCurrentActor();
+        return taskService.findMyTasks(actor.userId(), status, pageable);
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
     public TaskResponse findById(@PathVariable("id") Long id) {
         return taskService.findById(id);
     }
 
     @PostMapping("/{id}/accept")
-    public TaskResponse accept(
-            @PathVariable("id") Long id,
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long workerId
-    ) {
-        return taskService.accept(id, workerId);
+    @PreAuthorize("hasAnyRole('ADMIN', 'WORKER')")
+    public TaskResponse accept(@PathVariable("id") Long id) {
+        AuthenticatedActor actor = authenticatedUserProvider.requireCurrentActor();
+        return taskService.accept(id, actor.userId());
     }
 
     @PostMapping("/{id}/complete")
+    @PreAuthorize("hasAnyRole('ADMIN', 'WORKER')")
     public TaskResponse complete(
             @PathVariable("id") Long id,
-            @Valid @RequestBody TaskCompleteRequest request,
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long actorId,
-            @RequestHeader(name = "X-User-Role", defaultValue = "WORKER") Role actorRole
+            @Valid @RequestBody TaskCompleteRequest request
     ) {
-        return taskService.complete(id, request, actorId, actorRole);
+        AuthenticatedActor actor = authenticatedUserProvider.requireCurrentActor();
+        return taskService.complete(id, request, actor.userId(), actor.role());
     }
 
     @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
     public TaskResponse cancel(
             @PathVariable("id") Long id,
             @RequestParam(name = "reason", required = false) String reason,
-            @Valid @RequestBody(required = false) CancelRequest body,
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long actorId,
-            @RequestHeader(name = "X-User-Role", defaultValue = "DISPATCHER") Role actorRole
+            @Valid @RequestBody(required = false) CancelRequest body
     ) {
-        return taskService.cancel(id, CancelRequest.resolveReason(reason, body), actorId, actorRole);
+        AuthenticatedActor actor = authenticatedUserProvider.requireCurrentActor();
+        return taskService.cancel(id, CancelRequest.resolveReason(reason, body), actor.userId(), actor.role());
     }
 }

@@ -154,7 +154,18 @@ class InventoryRepositoryTest {
         assertFalse(inventoryItemRepository.findByLotId(savedLot.getId()).isEmpty());
         assertFalse(inventoryItemRepository.findByStatusAndLotId(InventoryStatus.STORED, savedLot.getId()).isEmpty());
         assertFalse(inventoryItemRepository.findByLotProductId(product.getId()).isEmpty());
+        assertFalse(inventoryItemRepository.findByLotProductIdAndStatus(product.getId(), InventoryStatus.STORED).isEmpty());
         assertFalse(inventoryItemRepository.findByShelfZoneWarehouseId(shelf.getZone().getWarehouse().getId()).isEmpty());
+
+        entityManager.clear();
+        List<InventoryItemEntity> allWithDetails = inventoryItemRepository.findAllWithDetails();
+        assertEquals(1, allWithDetails.size());
+        assertEquals("SH-INV-01", allWithDetails.get(0).getShelf().getCode());
+        assertEquals("SKU-INV-01", allWithDetails.get(0).getLot().getProduct().getSku());
+
+        List<InventoryItemEntity> byShelfWithDetails = inventoryItemRepository.findByShelfIdWithDetails(shelf.getId());
+        assertEquals(1, byShelfWithDetails.size());
+        assertEquals("Z-INV", byShelfWithDetails.get(0).getShelf().getZone().getCode());
     }
 
     @Test
