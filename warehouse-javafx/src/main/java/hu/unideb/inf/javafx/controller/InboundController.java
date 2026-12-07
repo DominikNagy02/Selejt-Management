@@ -168,6 +168,16 @@ public class InboundController {
                 }));
     }
 
+    public void triggerSuggestShelves() {
+        if (!suggestButton.isDisable()) {
+            onLoadSuggestions();
+        }
+    }
+
+    public void triggerReset() {
+        onResetForm();
+    }
+
     @FXML
     protected void onResetForm() {
         if (presenter != null) {
