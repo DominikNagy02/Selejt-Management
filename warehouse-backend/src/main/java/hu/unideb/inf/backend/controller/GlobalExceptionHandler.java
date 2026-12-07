@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,6 +31,10 @@ public class GlobalExceptionHandler {
     public static final String OPTIMISTIC_LOCK_ERROR_CODE = "optimistic-lock-conflict";
     public static final String OPTIMISTIC_LOCK_ERROR_TITLE = "Optimistic Lock Conflict";
     public static final String OPTIMISTIC_LOCK_ERROR_DETAIL = "Az erőforrás időközben módosult. Kérjük, frissítse az adatokat és próbálja újra.";
+    public static final String UNAUTHORIZED_ERROR_CODE = "unauthorized";
+    public static final String UNAUTHORIZED_ERROR_TITLE = "Unauthorized";
+    public static final String BAD_CREDENTIALS_DETAIL = "Hibás felhasználónév vagy jelszó.";
+    public static final String ACCOUNT_DISABLED_DETAIL = "A felhasználói fiók inaktív.";
 
     private final Clock clock;
 
@@ -39,6 +45,23 @@ public class GlobalExceptionHandler {
     @Autowired
     public GlobalExceptionHandler(Clock clock) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ProblemDetail handleAuthenticationException(
+            AuthenticationException ex,
+            HttpServletRequest request
+    ) {
+        String detail = (ex instanceof DisabledException)
+                ? ACCOUNT_DISABLED_DETAIL
+                : BAD_CREDENTIALS_DETAIL;
+        return problem(
+                HttpStatus.UNAUTHORIZED,
+                UNAUTHORIZED_ERROR_CODE,
+                UNAUTHORIZED_ERROR_TITLE,
+                detail,
+                request
+        );
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)
