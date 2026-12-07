@@ -48,7 +48,9 @@ class OperationalEntityTest {
         assertEquals(now, lot1.getCreatedAt());
 
         LotEntity lot2 = new LotEntity(product, "LOT-01", exp);
+        lot2.setId(10L);
         LotEntity lotDiffNumber = new LotEntity(product, "LOT-02", exp);
+        lotDiffNumber.setId(11L);
 
         assertEquals(lot1, lot1);
         assertEquals(lot1, lot2);
@@ -96,7 +98,9 @@ class OperationalEntityTest {
         assertEquals(now, item1.getUpdatedAt());
 
         InventoryItemEntity item2 = new InventoryItemEntity(shelf, lot, 1, 50, 10, InventoryStatus.STORED, now);
+        item2.setId(100L);
         InventoryItemEntity itemDiffTier = new InventoryItemEntity(shelf, lot, 2, 50, 10, InventoryStatus.STORED, now);
+        itemDiffTier.setId(101L);
 
         assertEquals(item1, item1);
         assertEquals(item1, item2);
@@ -145,7 +149,9 @@ class OperationalEntityTest {
         assertEquals(now, order1.getUpdatedAt());
 
         DeliveryOrderEntity order2 = new DeliveryOrderEntity("DO-01", "Vevő 2", DeliveryOrderStatus.OPEN, dueDate, 10L);
+        order2.setId(1L);
         DeliveryOrderEntity orderDiff = new DeliveryOrderEntity("DO-02", "Vevő 2", DeliveryOrderStatus.OPEN, dueDate, 10L);
+        orderDiff.setId(2L);
 
         assertEquals(order1, order1);
         assertEquals(order1, order2);
@@ -181,7 +187,9 @@ class OperationalEntityTest {
         assertEquals(0, line.getPickedQuantity());
 
         DeliveryOrderLineEntity line2 = new DeliveryOrderLineEntity(order1, 1, prod, lot, 10, 0);
+        line2.setId(5L);
         DeliveryOrderLineEntity lineDiffNo = new DeliveryOrderLineEntity(order1, 2, prod, lot, 10, 0);
+        lineDiffNo.setId(6L);
         assertEquals(line, line);
         assertEquals(line, line2);
         assertNotEquals(line, lineDiffNo);
@@ -282,7 +290,9 @@ class OperationalEntityTest {
         assertEquals(20, line.getConfirmedQuantity());
 
         TaskLineEntity line2 = new TaskLineEntity(task1, 1, lot, item, shelf, 0, shelf, 1, doLine, 20, 20);
+        line2.setId(50L);
         TaskLineEntity lineDiffNo = new TaskLineEntity(task1, 2, lot, item, shelf, 0, shelf, 1, doLine, 20, 20);
+        lineDiffNo.setId(51L);
         assertEquals(line, line);
         assertEquals(line, line2);
         assertNotEquals(line, lineDiffNo);

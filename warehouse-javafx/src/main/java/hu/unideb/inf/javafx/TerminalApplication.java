@@ -17,6 +17,9 @@ import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.ButtonBase;
+import javafx.scene.control.TextInputControl;
+import javafx.scene.input.KeyCode;
 import javafx.stage.Stage;
 
 import java.io.IOException;
@@ -47,6 +50,9 @@ public class TerminalApplication extends Application {
 
         shell.setActionHandler(action -> {
             switch (action) {
+                case HELP -> shell.setStatusMessage(
+                        "Gyorsbillentyűk: F2 Bevételezés | F3 Feladatok | F4 Áthelyezés | F8 Szimuláció | F12 Kilépés"
+                );
                 case OPEN_INBOUND -> {
                     if (!session.isAuthenticated()) {
                         shell.setStatusMessage("A bevételezéshez előbb jelentkezz be!");
@@ -69,6 +75,10 @@ public class TerminalApplication extends Application {
                     openTransferSafe(shell);
                 }
                 case SIMULATE_SCAN -> {
+                    if (!session.isAuthenticated()) {
+                        shell.setStatusMessage("A szkenner szimulációhoz előbb jelentkezz be!");
+                        return;
+                    }
                     if (activeInboundController != null) {
                         activeInboundController.handleSimulatedScan(DEMO_BARCODE);
                     } else if (activeTaskController != null) {
@@ -86,11 +96,22 @@ public class TerminalApplication extends Application {
                     shell.setStatusMessage("Kijelentkezve");
                     showLoginSafe(shell);
                 }
-                default -> shell.setStatusMessage("Művelet: " + action.name() + " (következő mérföldkő)");
+                case CONFIRM, CANCEL -> {
+                    // Handled locally by focused controls and dialogs.
+                }
+                default -> {
+                    // Reserved for screen-specific shortcuts.
+                }
             }
         });
 
-        scene.setOnKeyPressed(event -> shell.handleKeyPress(event.getCode()));
+        scene.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER
+                    && (event.getTarget() instanceof TextInputControl || event.getTarget() instanceof ButtonBase)) {
+                return;
+            }
+            shell.handleKeyPress(event.getCode());
+        });
 
         stage.setTitle("Smart WMS Terminál");
         stage.setScene(scene);

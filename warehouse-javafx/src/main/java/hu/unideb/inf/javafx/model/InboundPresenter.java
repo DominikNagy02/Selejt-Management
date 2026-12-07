@@ -9,6 +9,7 @@ import hu.unideb.inf.javafx.service.WmsTerminalApi;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -55,11 +56,11 @@ public class InboundPresenter {
     private ProductResponse selectedProduct;
 
     public InboundPresenter(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public void setApi(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public ProductResponse getSelectedProduct() {
@@ -71,6 +72,7 @@ public class InboundPresenter {
     }
 
     public CompletableFuture<ProductLookupOutcome> lookupProduct(String barcode) {
+        clearSelection();
         if (barcode == null || barcode.isBlank()) {
             return CompletableFuture.completedFuture(ProductLookupOutcome.fail("A vonalkód megadása kötelező."));
         }
@@ -80,7 +82,10 @@ public class InboundPresenter {
                     this.selectedProduct = product;
                     return ProductLookupOutcome.ok(product);
                 })
-                .exceptionally(ex -> ProductLookupOutcome.fail(formatError(ex, "A termék nem található.")));
+                .exceptionally(ex -> {
+                    clearSelection();
+                    return ProductLookupOutcome.fail(formatError(ex, "A termék nem található."));
+                });
     }
 
     public CompletableFuture<SuggestionOutcome> loadSuggestions(String quantityText) {
@@ -170,10 +175,22 @@ public class InboundPresenter {
 
         if (cause instanceof ApiProblemException problem) {
             if (problem.getStatus() == 409) {
-                return "Kapacitás hiba (409): " + problem.getDetail();
+                return formatConflictPrefix(problem.getType()) + problem.getDetail();
             }
             return problem.getDetail();
         }
         return fallback + " (Szerver nem érhető el.)";
+    }
+
+    private String formatConflictPrefix(String type) {
+        if (type != null) {
+            if (type.contains("shelf-capacity-exceeded")) {
+                return "Kapacitás hiba (409): ";
+            }
+            if (type.contains("zone-mismatch")) {
+                return "Zóna hiba (409): ";
+            }
+        }
+        return "Ütközés (409): ";
     }
 }

@@ -6,7 +6,6 @@ import hu.unideb.inf.backend.service.facade.dto.StockAlertDto;
 import hu.unideb.inf.backend.service.facade.dto.ZoneLoadDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,6 +77,8 @@ class AdminDashboardControllerTest {
                 .andExpect(content().string(containsString("Raktár Felügyeleti Dashboard")))
                 .andExpect(content().string(containsString("Vezérlőpult")))
                 .andExpect(content().string(containsString("A-Zóna")))
-                .andExpect(content().string(containsString("Fékfolyadék DOT4")));
+                .andExpect(content().string(containsString("Fékfolyadék DOT4")))
+                .andExpect(content().string(containsString("action=\"/logout\"")))
+                .andExpect(content().string(containsString("method=\"post\"")));
     }
 }

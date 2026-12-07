@@ -8,8 +8,11 @@ import hu.unideb.inf.core.enums.ZoneType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -99,6 +102,42 @@ class InventoryPdfExportServiceTest {
     void exportInventoryItems_withEmptyOrNull_shouldGenerateValidPdf() throws Exception {
         assertValidPdf(service.exportInventoryItems(List.of()));
         assertValidPdf(service.exportInventoryItems(null));
+    }
+
+    @Test
+    @DisplayName("exportInventorySummary and exportInventoryItems should render Hungarian ő/ű text cleanly with Unicode TTF and CP1250 fallback")
+    void exportPdfs_withHungarianDoubleAcuteAndFontFallbacks_shouldGenerateValidPdfs(@TempDir Path tempDir) throws Exception {
+        List<InventorySummaryItemDto> summaryItems = List.of(
+                new InventorySummaryItemDto(1L, "SKU-HU-01", "Hűtőfolyadék fűthető tároló (megőrzési idő)", 12, 2, 10, 5, false)
+        );
+        List<InventoryViewDto> inventoryItems = List.of(
+                new InventoryViewDto(
+                        1L, 1L, "SKU-HU-01", "Hűtőfolyadék fűthető tároló", ZoneType.CHILLED,
+                        1L, "B-01-1", "Z-HŰTŐ", 1, "LOT-ŐŰ-2026",
+                        LocalDate.now(FIXED_CLOCK).plusDays(30), 12, 2, InventoryStatus.STORED, FIXED_INSTANT
+                )
+        );
+
+        // Default system font discovery (embedded Unicode TTF where available)
+        assertValidPdf(service.exportInventorySummary(summaryItems));
+        assertValidPdf(service.exportInventoryItems(inventoryItems));
+
+        // Fallback when no Unicode font candidate exists on disk
+        InventoryPdfExportService noFontService = new InventoryPdfExportService(
+                FIXED_CLOCK,
+                List.of(tempDir.resolve("missing.ttf"))
+        );
+        assertValidPdf(noFontService.exportInventorySummary(summaryItems));
+        assertValidPdf(noFontService.exportInventoryItems(inventoryItems));
+
+        // Fallback when candidate file exists but is not a valid TrueType font
+        Path corruptFont = Files.writeString(tempDir.resolve("corrupt.ttf"), "not-a-valid-ttf", StandardCharsets.UTF_8);
+        InventoryPdfExportService corruptFontService = new InventoryPdfExportService(
+                FIXED_CLOCK,
+                List.of(corruptFont)
+        );
+        assertValidPdf(corruptFontService.exportInventorySummary(summaryItems));
+        assertValidPdf(corruptFontService.exportInventoryItems(inventoryItems));
     }
 
     private void assertValidPdf(byte[] pdf) throws Exception {

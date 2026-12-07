@@ -89,7 +89,7 @@ public class TaskExecutionController {
     }
 
     public void handleSimulatedShelfScan() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         TaskResponse selected = presenter.getSelectedTask();
@@ -106,7 +106,7 @@ public class TaskExecutionController {
 
     @FXML
     protected void onRefreshTasks() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -129,7 +129,7 @@ public class TaskExecutionController {
 
     @FXML
     protected void onAcceptTask() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -149,7 +149,7 @@ public class TaskExecutionController {
 
     @FXML
     protected void onCompleteTask() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();

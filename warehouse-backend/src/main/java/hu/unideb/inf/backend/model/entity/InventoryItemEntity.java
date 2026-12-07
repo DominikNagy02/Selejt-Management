@@ -17,6 +17,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
+import org.hibernate.Hibernate;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -198,16 +199,14 @@ public class InventoryItemEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
         InventoryItemEntity that = (InventoryItemEntity) o;
-        return tierLevel == that.tierLevel &&
-                Objects.equals(shelf, that.shelf) &&
-                Objects.equals(lot, that.lot);
+        return getId() != null && Objects.equals(getId(), that.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(shelf, lot, tierLevel);
+        return Hibernate.getClass(this).hashCode();
     }
 
     @Override

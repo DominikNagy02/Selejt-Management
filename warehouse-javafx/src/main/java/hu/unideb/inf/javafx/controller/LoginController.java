@@ -16,6 +16,7 @@ public class LoginController {
     private LoginPresenter presenter;
     private Runnable onLoginSuccess;
     private Consumer<Boolean> onDemoModeChanged;
+    private boolean busy;
 
     @FXML
     private TextField usernameField;
@@ -41,21 +42,29 @@ public class LoginController {
         this.presenter = presenter;
         this.onLoginSuccess = onLoginSuccess;
         this.onDemoModeChanged = onDemoModeChanged;
+        if (passwordField != null) {
+            passwordField.clear();
+        }
         if (demoModeCheckBox != null) {
             demoModeCheckBox.setSelected(initialDemoMode);
         }
+        Platform.runLater(() -> {
+            if (usernameField != null) {
+                usernameField.requestFocus();
+            }
+        });
     }
 
     @FXML
     protected void onDemoModeToggled() {
-        if (onDemoModeChanged != null && demoModeCheckBox != null) {
+        if (!busy && onDemoModeChanged != null && demoModeCheckBox != null) {
             onDemoModeChanged.accept(demoModeCheckBox.isSelected());
         }
     }
 
     @FXML
     protected void onLogin() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideError();
@@ -65,6 +74,9 @@ public class LoginController {
                 .thenAccept(outcome -> Platform.runLater(() -> {
                     setBusy(false);
                     if (outcome.success()) {
+                        if (passwordField != null) {
+                            passwordField.clear();
+                        }
                         if (onLoginSuccess != null) {
                             onLoginSuccess.run();
                         }
@@ -75,8 +87,18 @@ public class LoginController {
     }
 
     private void setBusy(boolean busy) {
+        this.busy = busy;
         if (loginButton != null) {
             loginButton.setDisable(busy);
+        }
+        if (usernameField != null) {
+            usernameField.setDisable(busy);
+        }
+        if (passwordField != null) {
+            passwordField.setDisable(busy);
+        }
+        if (demoModeCheckBox != null) {
+            demoModeCheckBox.setDisable(busy);
         }
     }
 

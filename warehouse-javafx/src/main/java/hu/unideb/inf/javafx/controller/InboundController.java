@@ -18,6 +18,7 @@ public class InboundController {
 
     private InboundPresenter presenter;
     private Consumer<String> statusUpdater;
+    private boolean busy;
 
     @FXML
     private TextField barcodeField;
@@ -71,6 +72,12 @@ public class InboundController {
                 }
             }
         });
+
+        quantityField.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (suggestionsListView != null && !suggestionsListView.getItems().isEmpty()) {
+                suggestionsListView.getItems().clear();
+            }
+        });
     }
 
     public void init(InboundPresenter presenter, Consumer<String> statusUpdater) {
@@ -80,7 +87,7 @@ public class InboundController {
     }
 
     public void handleSimulatedScan(String barcode) {
-        if (barcodeField != null) {
+        if (barcodeField != null && !busy) {
             barcodeField.setText(barcode);
             onLookupProduct();
         }
@@ -88,7 +95,7 @@ public class InboundController {
 
     @FXML
     protected void onLookupProduct() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -104,6 +111,7 @@ public class InboundController {
                                 "%s (%s)  |  Zóna: %s  |  Lejárat: %s",
                                 p.name(), p.sku(), p.requiredZoneType(), expiryFlag
                         ));
+                        suggestionsListView.getItems().clear();
                         showFeedback(true, outcome.message());
                         updateStatus(outcome.message());
                         quantityField.requestFocus();
@@ -117,7 +125,7 @@ public class InboundController {
 
     @FXML
     protected void onLoadSuggestions() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -139,7 +147,7 @@ public class InboundController {
 
     @FXML
     protected void onSubmitInbound() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -170,6 +178,9 @@ public class InboundController {
 
     @FXML
     protected void onResetForm() {
+        if (busy) {
+            return;
+        }
         if (presenter != null) {
             presenter.clearSelection();
         }
@@ -185,6 +196,7 @@ public class InboundController {
     }
 
     private void setBusy(boolean busy) {
+        this.busy = busy;
         lookupButton.setDisable(busy);
         suggestButton.setDisable(busy);
         submitButton.setDisable(busy);

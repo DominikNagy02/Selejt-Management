@@ -101,7 +101,9 @@ class UserRepositoryTest {
         assertEquals(now, u1.getUpdatedAt());
 
         UserEntity u2 = new UserEntity("tester", "$2a$10$other", "Más", Role.ADMIN, false);
+        u2.setId(1L);
         UserEntity u3 = new UserEntity("other_user", "$2a$10$other", "Más", Role.ADMIN, false);
+        u3.setId(2L);
 
         assertEquals(u1, u1);
         assertEquals(u1, u2);

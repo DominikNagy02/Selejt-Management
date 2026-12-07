@@ -18,6 +18,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,7 +58,7 @@ class HttpWmsTerminalApiTest {
     }
 
     @Test
-    void loginParsesCoreLoginResponse() {
+    void loginParsesCoreLoginResponseAndOmitsAuthHeaders() {
         mockHttp(200, """
                 {
                   "token":"abc",
@@ -74,10 +76,19 @@ class HttpWmsTerminalApiTest {
         assertEquals("abc", result.token());
         assertEquals(2L, result.userId());
         assertEquals(Role.WORKER, result.role());
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).sendAsync(captor.capture(), any());
+        HttpRequest req = captor.getValue();
+        assertTrue(req.uri().toString().endsWith("/api/v1/auth/login"));
+        assertEquals("application/json", req.headers().firstValue("Content-Type").orElse(""));
+        assertTrue(req.headers().firstValue("Authorization").isEmpty());
+        assertTrue(req.headers().firstValue("X-User-Id").isEmpty());
+        assertTrue(req.headers().firstValue("X-User-Role").isEmpty());
     }
 
     @Test
-    void lookupEndpointsAndSuggestShelvesUseExpectedUrls() {
+    void lookupEndpointsAndSuggestShelvesUseExpectedUrlsAndBearerTokenOnly() {
         mockHttp(200, """
                 {"id":1,"sku":"SKU-M8","barcode":"599123","name":"Csavar","unitWeightKg":2.5,"unitVolumeM3":0.02,"requiresExpiry":false,"requiredZoneType":"NORMAL","minStockLevel":10,"active":true}
                 """);
@@ -105,14 +116,23 @@ class HttpWmsTerminalApiTest {
         assertEquals("S-01-01", shelves.get(0).shelfCode());
 
         ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
-        verify(httpClient, org.mockito.Mockito.atLeastOnce()).sendAsync(captor.capture(), any());
-        assertTrue(captor.getValue().uri().toString().endsWith("/api/v1/inventory/suggest-shelf?productId=1&quantity=10"));
-        assertEquals("2", captor.getValue().headers().firstValue("X-User-Id").orElse(""));
-        assertEquals("WORKER", captor.getValue().headers().firstValue("X-User-Role").orElse(""));
+        verify(httpClient, atLeastOnce()).sendAsync(captor.capture(), any());
+        List<HttpRequest> requests = captor.getAllValues();
+
+        assertTrue(requests.get(0).uri().toString().endsWith("/api/v1/products/barcode/599123"));
+        assertTrue(requests.get(1).uri().toString().endsWith("/api/v1/shelves/code/S-04-12"));
+        assertTrue(requests.get(2).uri().toString().endsWith("/api/v1/inventory?shelfId=45&status=STORED"));
+        assertTrue(requests.get(3).uri().toString().endsWith("/api/v1/inventory/suggest-shelf?productId=1&quantity=10"));
+
+        for (HttpRequest req : requests) {
+            assertEquals("Bearer test-jwt", req.headers().firstValue("Authorization").orElse(""));
+            assertTrue(req.headers().firstValue("X-User-Id").isEmpty());
+            assertTrue(req.headers().firstValue("X-User-Role").isEmpty());
+        }
     }
 
     @Test
-    void inboundTasksPageCompleteAndTransferSucceed() {
+    void inboundTasksPageCompleteAndTransferSucceedAndEmptyPostUsesNoBody() {
         mockHttp(201, """
                 {"inventoryItemId":88,"productId":1,"productSku":"SKU-M8","productName":"Csavar","shelfId":45,"shelfCode":"S-04-12","tierLevel":0,"batchNumber":"BATCH-1","quantity":50,"currentShelfWeightKg":120.5,"currentShelfVolumeM3":1.2,"status":"STORED"}
                 """);
@@ -144,6 +164,22 @@ class HttpWmsTerminalApiTest {
                 """);
         var transferred = api.submitTransfer(new TransferRequest(88L, 45L, 0, 25L, 0, 5, "Áthelyezés")).join();
         assertEquals("S-02-05", transferred.shelfCode());
+
+        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, atLeastOnce()).sendAsync(captor.capture(), any());
+        List<HttpRequest> requests = captor.getAllValues();
+
+        // submitInbound sends JSON Content-Type
+        HttpRequest inboundReq = requests.get(0);
+        assertEquals("application/json", inboundReq.headers().firstValue("Content-Type").orElse(""));
+        assertEquals("Bearer test-jwt", inboundReq.headers().firstValue("Authorization").orElse(""));
+
+        // acceptTask sends no body and omits Content-Type header
+        HttpRequest acceptReq = requests.get(2);
+        assertTrue(acceptReq.uri().toString().endsWith("/api/v1/tasks/1/accept"));
+        assertTrue(acceptReq.headers().firstValue("Content-Type").isEmpty());
+        assertEquals(0L, acceptReq.bodyPublisher().orElseThrow().contentLength());
+        assertEquals("Bearer test-jwt", acceptReq.headers().firstValue("Authorization").orElse(""));
     }
 
     @Test

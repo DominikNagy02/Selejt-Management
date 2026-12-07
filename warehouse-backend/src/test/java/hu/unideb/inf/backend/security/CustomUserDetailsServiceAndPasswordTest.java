@@ -84,4 +84,10 @@ class CustomUserDetailsServiceAndPasswordTest {
 
         assertThrows(UsernameNotFoundException.class, () -> userDetailsService.loadUserByUsername("unknown"));
     }
+
+    @Test
+    @DisplayName("Null UserRepository esetén a konstruktor NullPointerException kivételt dob")
+    void constructorRejectsNullUserRepository() {
+        assertThrows(NullPointerException.class, () -> new CustomUserDetailsService(null));
+    }
 }

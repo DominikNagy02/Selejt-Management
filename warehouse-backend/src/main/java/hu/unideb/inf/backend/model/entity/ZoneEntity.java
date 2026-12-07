@@ -17,6 +17,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.Hibernate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -170,15 +171,14 @@ public class ZoneEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
         ZoneEntity that = (ZoneEntity) o;
-        return Objects.equals(code, that.code) &&
-                Objects.equals(warehouse, that.warehouse);
+        return getId() != null && Objects.equals(getId(), that.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(code, warehouse);
+        return Hibernate.getClass(this).hashCode();
     }
 
     @Override

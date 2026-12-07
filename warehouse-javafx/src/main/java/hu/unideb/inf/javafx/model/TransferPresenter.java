@@ -3,16 +3,20 @@ package hu.unideb.inf.javafx.model;
 import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.ShelfResponse;
 import hu.unideb.inf.core.dto.TransferRequest;
+import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.javafx.service.ApiProblemException;
 import hu.unideb.inf.javafx.service.WmsTerminalApi;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 public class TransferPresenter {
+
+    private static final int MAX_REASON_LENGTH = 500;
 
     public record SourceShelfOutcome(
             boolean success,
@@ -64,11 +68,11 @@ public class TransferPresenter {
     private InboundResponse selectedItem;
 
     public TransferPresenter(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public void setApi(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public ShelfResponse getSourceShelf() {
@@ -111,7 +115,9 @@ public class TransferPresenter {
                             this.sourceShelf = shelf;
                             this.sourceItems.clear();
                             if (items != null) {
-                                this.sourceItems.addAll(items);
+                                items.stream()
+                                        .filter(this::isTransferable)
+                                        .forEach(this.sourceItems::add);
                             }
                             this.selectedItem = this.sourceItems.isEmpty() ? null : this.sourceItems.get(0);
                             return SourceShelfOutcome.ok(shelf, List.copyOf(this.sourceItems));
@@ -157,6 +163,11 @@ public class TransferPresenter {
                     TransferOutcome.fail("Válassz ki egy áthelyezendő készlettételt a listából.")
             );
         }
+        if (!isTransferable(selectedItem)) {
+            return CompletableFuture.completedFuture(
+                    TransferOutcome.fail("A kiválasztott tétel nem áthelyezhető (zárolt vagy kifogyott).")
+            );
+        }
         if (targetShelf == null) {
             return CompletableFuture.completedFuture(
                     TransferOutcome.fail("Előbb tölts be egy célpolcot.")
@@ -169,6 +180,12 @@ public class TransferPresenter {
                     TransferOutcome.fail("A cél polcszint 0 vagy pozitív egész szám lehet.")
             );
         }
+        if (targetTier >= targetShelf.maxTiers()) {
+            return CompletableFuture.completedFuture(
+                    TransferOutcome.fail("A cél polcszint legfeljebb " + (targetShelf.maxTiers() - 1)
+                            + " lehet (polc szintek száma: " + targetShelf.maxTiers() + ").")
+            );
+        }
 
         int quantity = parsePositiveInt(quantityText);
         if (quantity <= 0) {
@@ -176,7 +193,7 @@ public class TransferPresenter {
                     TransferOutcome.fail("A mennyiségnek pozitív egész számnak kell lennie.")
             );
         }
-        if (selectedItem.quantity() > 0 && quantity > selectedItem.quantity()) {
+        if (quantity > selectedItem.quantity()) {
             return CompletableFuture.completedFuture(
                     TransferOutcome.fail("A mennyiség nem haladhatja meg az elérhető készletet ("
                             + selectedItem.quantity() + " db).")
@@ -191,6 +208,12 @@ public class TransferPresenter {
         }
 
         String cleanReason = isPresent(reason) ? reason.trim() : null;
+        if (cleanReason != null && cleanReason.length() > MAX_REASON_LENGTH) {
+            return CompletableFuture.completedFuture(
+                    TransferOutcome.fail("Az indoklás legfeljebb " + MAX_REASON_LENGTH + " karakter lehet.")
+            );
+        }
+
         TransferRequest request = new TransferRequest(
                 selectedItem.inventoryItemId(),
                 sourceShelf.id(),
@@ -204,6 +227,12 @@ public class TransferPresenter {
         return api.submitTransfer(request)
                 .thenApply(TransferOutcome::ok)
                 .exceptionally(ex -> TransferOutcome.fail(formatError(ex, "Az áthelyezés sikertelen.")));
+    }
+
+    private boolean isTransferable(InboundResponse item) {
+        return item != null
+                && item.quantity() > 0
+                && item.status() == InventoryStatus.STORED;
     }
 
     private boolean isPresent(String value) {

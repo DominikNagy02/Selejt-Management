@@ -3,6 +3,7 @@ package hu.unideb.inf.javafx.input;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 
 public class BarcodeScannerBuffer {
@@ -19,10 +20,13 @@ public class BarcodeScannerBuffer {
     }
 
     public BarcodeScannerBuffer(Clock clock) {
-        this.clock = clock;
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
     public void onCharacter(char ch) {
+        if (Character.isISOControl(ch)) {
+            return;
+        }
         Instant now = clock.instant();
         if (lastKeyTime != null && Duration.between(lastKeyTime, now).compareTo(MAX_KEYSTROKE_GAP) > 0) {
             buffer.setLength(0);

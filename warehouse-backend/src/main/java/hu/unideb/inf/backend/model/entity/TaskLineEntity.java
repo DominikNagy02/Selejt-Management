@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.Hibernate;
 
 import java.util.Objects;
 
@@ -184,15 +185,14 @@ public class TaskLineEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
         TaskLineEntity that = (TaskLineEntity) o;
-        return lineNo == that.lineNo &&
-                Objects.equals(task, that.task);
+        return getId() != null && Objects.equals(getId(), that.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(task, lineNo);
+        return Hibernate.getClass(this).hashCode();
     }
 
     @Override

@@ -11,6 +11,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.Hibernate;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -101,15 +102,14 @@ public class LotEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
         LotEntity that = (LotEntity) o;
-        return Objects.equals(lotNumber, that.lotNumber) &&
-                Objects.equals(product, that.product);
+        return getId() != null && Objects.equals(getId(), that.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(product, lotNumber);
+        return Hibernate.getClass(this).hashCode();
     }
 
     @Override

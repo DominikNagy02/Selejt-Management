@@ -23,11 +23,12 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class MockWmsTerminalApi implements WmsTerminalApi {
@@ -35,12 +36,12 @@ public class MockWmsTerminalApi implements WmsTerminalApi {
     private static final int MOCK_MAX_QUANTITY = 100;
 
     private final AtomicLong itemIdSeq = new AtomicLong(1000);
-    private final Map<String, ProductResponse> productsByBarcode = new LinkedHashMap<>();
-    private final Map<Long, ProductResponse> productsById = new LinkedHashMap<>();
-    private final Map<String, ShelfResponse> shelvesByCode = new LinkedHashMap<>();
-    private final Map<Long, ShelfResponse> shelvesById = new LinkedHashMap<>();
-    private final List<InboundResponse> inventoryItems = new ArrayList<>();
-    private final Map<Long, TaskResponse> tasks = new LinkedHashMap<>();
+    private final Map<String, ProductResponse> productsByBarcode = new ConcurrentHashMap<>();
+    private final Map<Long, ProductResponse> productsById = new ConcurrentHashMap<>();
+    private final Map<String, ShelfResponse> shelvesByCode = new ConcurrentHashMap<>();
+    private final Map<Long, ShelfResponse> shelvesById = new ConcurrentHashMap<>();
+    private final List<InboundResponse> inventoryItems = new CopyOnWriteArrayList<>();
+    private final Map<Long, TaskResponse> tasks = new ConcurrentHashMap<>();
 
     public MockWmsTerminalApi() {
         Instant now = Instant.now();

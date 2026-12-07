@@ -4,6 +4,7 @@ import hu.unideb.inf.javafx.service.ApiProblemException;
 import hu.unideb.inf.javafx.service.TerminalSession;
 import hu.unideb.inf.javafx.service.WmsTerminalApi;
 
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -23,12 +24,12 @@ public class LoginPresenter {
     private final TerminalSession session;
 
     public LoginPresenter(WmsTerminalApi api, TerminalSession session) {
-        this.api = api;
-        this.session = session;
+        this.api = Objects.requireNonNull(api, "api must not be null");
+        this.session = Objects.requireNonNull(session, "session must not be null");
     }
 
     public void setApi(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public CompletableFuture<LoginOutcome> login(String username, String password) {

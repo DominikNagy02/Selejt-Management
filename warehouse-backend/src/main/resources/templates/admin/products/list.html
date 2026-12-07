@@ -13,6 +13,12 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 
+    <div th:if="${errorMessage}" class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <span th:text="${errorMessage}">Hiba történt!</span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <h3 class="fw-bold text-dark mb-0">Terméktörzs Katalógus</h3>
@@ -43,8 +49,8 @@
                     <option value="" th:selected="${selectedZoneType == null}">Minden zónatípus</option>
                     <option th:each="zt : ${zoneTypes}"
                             th:value="${zt}"
-                            th:text="${zt}"
-                            th:selected="${zt == selectedZoneType}">NORMAL</option>
+                            th:text="${zt.name() == 'NORMAL' ? 'Normál' : (zt.name() == 'CHILLED' ? 'Hűtött' : 'Veszélyes')}"
+                            th:selected="${zt == selectedZoneType}">Normál</option>
                 </select>
             </div>
             <div class="col-12 col-md-2 col-lg-2 d-flex gap-2">

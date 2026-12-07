@@ -15,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -32,6 +33,13 @@ class LoginPresenterTest {
     void setUp() {
         session = new TerminalSession();
         presenter = new LoginPresenter(new MockWmsTerminalApi(), session);
+    }
+
+    @Test
+    void rejectsNullDependencies() {
+        assertThrows(NullPointerException.class, () -> new LoginPresenter(null, session));
+        assertThrows(NullPointerException.class, () -> new LoginPresenter(mockApi, null));
+        assertThrows(NullPointerException.class, () -> presenter.setApi(null));
     }
 
     @Test

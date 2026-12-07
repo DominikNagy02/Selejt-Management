@@ -5,6 +5,7 @@ import hu.unideb.inf.core.dto.TaskLineResponse;
 import hu.unideb.inf.core.dto.TaskResponse;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
+import hu.unideb.inf.javafx.input.ShelfScanVerifier;
 import hu.unideb.inf.javafx.service.ApiProblemException;
 import hu.unideb.inf.javafx.service.WmsTerminalApi;
 
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -40,16 +42,17 @@ public class TaskExecutionPresenter {
         }
     }
 
+    private final ShelfScanVerifier shelfScanVerifier = new ShelfScanVerifier();
     private WmsTerminalApi api;
     private final List<TaskResponse> tasks = new ArrayList<>();
     private TaskResponse selectedTask;
 
     public TaskExecutionPresenter(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public void setApi(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public List<TaskResponse> getTasks() {
@@ -147,10 +150,11 @@ public class TaskExecutionPresenter {
 
         String normalizedScan = scannedShelfCode.trim().toUpperCase(Locale.ROOT);
         String expected = expectedShelfCode(selectedTask);
-        if (expected != null && !expected.equalsIgnoreCase(normalizedScan)) {
-            return CompletableFuture.completedFuture(
-                    TaskActionOutcome.fail("Polceltérés! Elvárt polc: " + expected + ", beolvasott: " + normalizedScan)
-            );
+        if (expected != null) {
+            ShelfScanVerifier.VerificationResult verification = shelfScanVerifier.verify(expected, normalizedScan);
+            if (!verification.matched()) {
+                return CompletableFuture.completedFuture(TaskActionOutcome.fail(verification.errorMessage()));
+            }
         }
 
         int completedQuantity = parsePositiveInt(quantityText);
