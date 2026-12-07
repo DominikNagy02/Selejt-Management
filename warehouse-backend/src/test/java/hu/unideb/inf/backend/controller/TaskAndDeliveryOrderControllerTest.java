@@ -312,5 +312,18 @@ class TaskAndDeliveryOrderControllerTest {
         mockMvc.perform(post("/api/v1/delivery-orders/11/cancel"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
+        String tooLongReason = "x".repeat(501);
+        mockMvc.perform(post("/api/v1/tasks/20/cancel")
+                        .header("X-User-Id", "2")
+                        .param("reason", tooLongReason))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
+        mockMvc.perform(post("/api/v1/delivery-orders/10/cancel")
+                        .header("X-User-Id", "2")
+                        .param("reason", tooLongReason))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
     }
 }

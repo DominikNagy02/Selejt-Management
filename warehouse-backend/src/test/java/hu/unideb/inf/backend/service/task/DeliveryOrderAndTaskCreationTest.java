@@ -4,11 +4,13 @@ import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.AuditEventRepository;
 import hu.unideb.inf.backend.repository.DeliveryOrderRepository;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.LotRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
+import hu.unideb.inf.backend.repository.StockMovementRepository;
 import hu.unideb.inf.backend.repository.StockReservationRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
@@ -26,6 +28,7 @@ import hu.unideb.inf.core.dto.TaskCreateRequest;
 import hu.unideb.inf.core.dto.TaskLineRequest;
 import hu.unideb.inf.core.dto.TaskResponse;
 import hu.unideb.inf.core.enums.DeliveryOrderStatus;
+import hu.unideb.inf.core.enums.MovementType;
 import hu.unideb.inf.core.enums.ReservationStatus;
 import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.StorageType;
@@ -34,9 +37,12 @@ import hu.unideb.inf.core.enums.TaskType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ForbiddenOperationException;
+import hu.unideb.inf.core.exception.InsufficientStockException;
 import hu.unideb.inf.core.exception.InvalidTaskStateException;
+import hu.unideb.inf.core.exception.InvalidTransferException;
 import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
 import hu.unideb.inf.core.exception.ZoneMismatchException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +80,12 @@ class DeliveryOrderAndTaskCreationTest {
 
     @Autowired
     private StockReservationRepository stockReservationRepository;
+
+    @Autowired
+    private StockMovementRepository stockMovementRepository;
+
+    @Autowired
+    private AuditEventRepository auditEventRepository;
 
     @Autowired
     private TaskRepository taskRepository;
@@ -392,21 +404,37 @@ class DeliveryOrderAndTaskCreationTest {
         assertEquals(TaskStatus.COMPLETED, taskService.complete(
                 putaway.id(), new TaskCompleteRequest("S-F9-01", 1, null), workerId, Role.WORKER
         ).status());
+        assertEquals(1, inventoryItemRepository.findById(stock.inventoryItemId()).orElseThrow().getQuantity());
+        assertEquals(0, new BigDecimal("1.000").compareTo(
+                shelfRepository.findById(sourceShelf.getId()).orElseThrow().getCurrentWeightKg()
+        ));
+        assertEquals(1, stockMovementRepository.findByTaskId(putaway.id()).stream()
+                .filter(m -> m.getMovementType() == MovementType.INBOUND)
+                .count());
 
-        // DeliveryOrder cancel releases active reservations and cancels linked open tasks
+        // Already PICKED delivery order cannot be cancelled
+        assertThrows(IllegalArgumentException.class, () -> deliveryOrderService.cancel(order.id(), "Túl késő", dispatcherId));
+
+        // DeliveryOrder cancel releases active reservations, cancels linked open tasks, and audits task cancel
         DeliveryOrderResponse orderToCancel = deliveryOrderService.create(new DeliveryOrderCreateRequest(
                 "DO-2026-003", "Gamma Bt.", null,
                 List.of(new DeliveryOrderItemRequest(product.getId(), null, 3))
         ), dispatcherId);
+        assertEquals("f9_disp", orderToCancel.createdByUsername());
         TaskResponse openPick = taskService.create(new TaskCreateRequest(
                 TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
                 3, orderToCancel.id(), null, null, null
         ), dispatcherId);
+        assertEquals("f9_disp", openPick.createdByUsername());
         assertEquals(3, inventoryItemRepository.findById(movedItemId).orElseThrow().getReservedQuantity());
 
         DeliveryOrderResponse cancelledOrder = deliveryOrderService.cancel(orderToCancel.id(), "Vevő lemondta", dispatcherId);
         assertEquals(DeliveryOrderStatus.CANCELLED, cancelledOrder.status());
-        assertEquals(TaskStatus.CANCELLED, taskService.findById(openPick.id()).status());
+        TaskResponse cancelledLinkedTask = taskService.findById(openPick.id());
+        assertEquals(TaskStatus.CANCELLED, cancelledLinkedTask.status());
+        assertEquals(1, auditEventRepository.findByEntityTypeAndEntityId("TASK", openPick.id()).stream()
+                .filter(e -> "CANCELLED".equals(e.getAction()))
+                .count());
         assertEquals(0, inventoryItemRepository.findById(movedItemId).orElseThrow().getReservedQuantity());
         assertEquals(0, stockReservationRepository.findByInventoryItemIdAndStatus(movedItemId, ReservationStatus.ACTIVE).size());
         assertThrows(IllegalArgumentException.class, () -> deliveryOrderService.cancel(orderToCancel.id(), "Ismét"));
@@ -414,6 +442,150 @@ class DeliveryOrderAndTaskCreationTest {
         assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
                 TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
                 1, orderToCancel.id(), null, null, null
+        ), dispatcherId));
+    }
+
+    @Test
+    void enforcesExpiredPickingGuardPutawayCapacityDoValidationsAndTaskEdgeCases() {
+        ProductEntity otherProduct = productRepository.save(new ProductEntity(
+                "SKU-F9-02", "5994000000002", "Másik termék", null,
+                new BigDecimal("1.000"), new BigDecimal("0.010000"), ZoneType.NORMAL, 1, true
+        ));
+        InboundResponse lotEarly = inventoryService.receive(new InboundRequest(
+                product.getId(), sourceShelf.getId(), 0, "BATCH-EARLY", LocalDate.of(2027, 1, 1), 10
+        ));
+        InboundResponse lotLate = inventoryService.receive(new InboundRequest(
+                product.getId(), sourceShelf.getId(), 1, "BATCH-LATE", LocalDate.of(2027, 12, 31), 5
+        ));
+        InboundResponse otherStock = inventoryService.receive(new InboundRequest(
+                otherProduct.getId(), targetShelf.getId(), 0, "BATCH-OTHER", LocalDate.of(2027, 6, 1), 5
+        ));
+        Long lateLotId = lotRepository.findByProductIdAndLotNumber(product.getId(), "BATCH-LATE").orElseThrow().getId();
+        Long otherLotId = lotRepository.findByProductIdAndLotNumber(otherProduct.getId(), "BATCH-OTHER").orElseThrow().getId();
+
+        // 1) DO requestedLotId belonging to a different product must be rejected
+        assertThrows(IllegalArgumentException.class, () -> deliveryOrderService.create(new DeliveryOrderCreateRequest(
+                "DO-BAD-LOT", "Vevő", null,
+                List.of(new DeliveryOrderItemRequest(product.getId(), otherLotId, 2))
+        ), dispatcherId));
+
+        // 2) DO with requestedLotId reserves strictly from that lot (even though BATCH-EARLY expires sooner)
+        DeliveryOrderResponse specificLotOrder = deliveryOrderService.create(new DeliveryOrderCreateRequest(
+                "DO-LOT-SPEC", "Vevő", null,
+                List.of(new DeliveryOrderItemRequest(product.getId(), lateLotId, 4))
+        ), dispatcherId);
+        // Product not on DO must be rejected
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, otherProduct.getId(), null, null, null, null, null,
+                1, specificLotOrder.id(), workerId, null, null
+        ), dispatcherId));
+        // Over-picking past DO ordered quantity must be rejected
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                5, specificLotOrder.id(), workerId, null, null
+        ), dispatcherId));
+
+        TaskResponse specificPick = taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                3, specificLotOrder.id(), workerId, null, null
+        ), dispatcherId);
+        assertEquals(lotLate.inventoryItemId(), specificPick.inventoryId());
+        assertEquals("f9_worker", specificPick.assignedToUsername());
+        // Second picking task exceeding remaining DO quantity (4 - 3 = 1) must be rejected
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                2, specificLotOrder.id(), workerId, null, null
+        ), dispatcherId));
+
+        // 3) Completing a PICKING task whose reservation expired/was released fails with 409 without deducting stock
+        TaskResponse acceptedPick = taskService.accept(specificPick.id(), workerId);
+        assertEquals(acceptedPick.startedAt(), acceptedPick.updatedAt());
+        Long resId = stockReservationRepository.findByInventoryItemIdAndStatus(
+                lotLate.inventoryItemId(), ReservationStatus.ACTIVE
+        ).get(0).getId();
+        stockReservationService.release(resId);
+
+        assertThrows(ReservationConflictException.class, () -> taskService.complete(
+                specificPick.id(), new TaskCompleteRequest("S-F9-01", 3, "Lejárt"), workerId, Role.WORKER
+        ));
+        assertEquals(TaskStatus.IN_PROGRESS, taskService.findById(specificPick.id()).status());
+        assertEquals(5, inventoryItemRepository.findById(lotLate.inventoryItemId()).orElseThrow().getQuantity());
+
+        // Service-level cancel reason length guard (>500 chars)
+        String tooLong = "a".repeat(501);
+        assertThrows(IllegalArgumentException.class, () -> taskService.cancel(specificPick.id(), tooLong, dispatcherId, Role.DISPATCHER));
+        assertThrows(IllegalArgumentException.class, () -> deliveryOrderService.cancel(specificLotOrder.id(), tooLong, dispatcherId));
+        TaskResponse cancelledPick = taskService.cancel(specificPick.id(), "Megszakítva", dispatcherId, Role.DISPATCHER);
+        assertNotNull(cancelledPick.updatedAt());
+
+        // 4) PUTAWAY over capacity fails on completion with 409 ShelfCapacityExceededException
+        TaskResponse hugePutaway = taskService.create(new TaskCreateRequest(
+                TaskType.PUTAWAY, 3, product.getId(), null, null, null, targetShelf.getId(), 0, 500,
+                null, workerId, null, List.of(new TaskLineRequest(null, lateLotId, null, null, targetShelf.getId(), 0, 500))
+        ), dispatcherId);
+        taskService.accept(hugePutaway.id(), workerId);
+        assertThrows(ShelfCapacityExceededException.class, () -> taskService.complete(
+                hugePutaway.id(), new TaskCompleteRequest("S-F9-02", 500, null), workerId, Role.WORKER
+        ));
+
+        // 5) Explicit inventoryId / lotId product mismatch & transfer destination guards
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), otherStock.inventoryItemId(),
+                targetShelf.getId(), 0, sourceShelf.getId(), 2, 1, null, null, null, null
+        ), dispatcherId));
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.SCRAP, 2, product.getId(), otherStock.inventoryItemId(),
+                targetShelf.getId(), 0, null, null, 1, null, null, null, null
+        ), dispatcherId));
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PUTAWAY, 2, product.getId(), null, null, null, targetShelf.getId(), 0, 1,
+                null, null, null, List.of(new TaskLineRequest(null, otherLotId, null, null, targetShelf.getId(), 0, 1))
+        ), dispatcherId));
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PUTAWAY, 2, product.getId(), otherStock.inventoryItemId(),
+                null, null, targetShelf.getId(), 0, 1, null, null, null, null
+        ), dispatcherId));
+        // Same source & target location rejected on TRANSFER creation
+        assertThrows(InvalidTransferException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), lotEarly.inventoryItemId(),
+                sourceShelf.getId(), 0, sourceShelf.getId(), 0, 2, null, null, null, null
+        ), dispatcherId));
+        // Target capacity exceeded rejected on TRANSFER creation
+        ShelfEntity tinyShelf = shelfRepository.save(new ShelfEntity(
+                sourceShelf.getZone(), "S-TINY", StorageType.RACK, 1,
+                new BigDecimal("2.000"), new BigDecimal("1.000000"), true
+        ));
+        assertThrows(ShelfCapacityExceededException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), lotEarly.inventoryItemId(),
+                sourceShelf.getId(), 0, tinyShelf.getId(), 0, 5, null, null, null, null
+        ), dispatcherId));
+
+        // 6) Parallel full-item transfer when 100% of item is PICKING-reserved must be blocked
+        DeliveryOrderResponse fullPickOrder = deliveryOrderService.create(new DeliveryOrderCreateRequest(
+                "DO-FULL-RES", "Vevő", null,
+                List.of(new DeliveryOrderItemRequest(product.getId(), lateLotId, 5))
+        ), dispatcherId);
+        taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                5, fullPickOrder.id(), workerId, null, null
+        ), dispatcherId);
+        taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), lotLate.inventoryItemId(),
+                sourceShelf.getId(), 1, targetShelf.getId(), 1, 5, null, workerId, null, null
+        ), dispatcherId);
+        assertThrows(ReservationConflictException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), lotLate.inventoryItemId(),
+                sourceShelf.getId(), 1, targetShelf.getId(), 2, 5, null, workerId, null, null
+        ), dispatcherId));
+
+        // Requesting more than available in requestedLot fails with InsufficientStockException
+        DeliveryOrderResponse tooMuchForLot = deliveryOrderService.create(new DeliveryOrderCreateRequest(
+                "DO-LOT-SHORT", "Vevő", null,
+                List.of(new DeliveryOrderItemRequest(product.getId(), lateLotId, 1))
+        ), dispatcherId);
+        assertThrows(InsufficientStockException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, product.getId(), null, null, null, null, null,
+                1, tooMuchForLot.id(), workerId, null, null
         ), dispatcherId));
     }
 }

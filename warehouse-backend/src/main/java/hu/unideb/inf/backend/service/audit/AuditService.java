@@ -5,24 +5,31 @@ import hu.unideb.inf.backend.model.entity.LotEntity;
 import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.model.entity.StockMovementEntity;
+import hu.unideb.inf.backend.model.entity.UserEntity;
 import hu.unideb.inf.backend.repository.AuditEventRepository;
 import hu.unideb.inf.backend.repository.StockMovementRepository;
+import hu.unideb.inf.backend.repository.UserRepository;
 import hu.unideb.inf.backend.service.masterdata.PageMapper;
 import hu.unideb.inf.core.dto.AuditLogResponse;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.enums.MovementType;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
@@ -38,13 +45,13 @@ public class AuditService {
 
     private final StockMovementRepository stockMovementRepository;
     private final AuditEventRepository auditEventRepository;
-    private final JdbcTemplate jdbcTemplate;
+    private final UserRepository userRepository;
     private final Clock clock;
 
     public AuditService(
             StockMovementRepository stockMovementRepository,
             AuditEventRepository auditEventRepository,
-            JdbcTemplate jdbcTemplate,
+            UserRepository userRepository,
             Clock clock
     ) {
         this.stockMovementRepository = Objects.requireNonNull(
@@ -55,7 +62,7 @@ public class AuditService {
                 auditEventRepository,
                 "auditEventRepository must not be null"
         );
-        this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
+        this.userRepository = Objects.requireNonNull(userRepository, "userRepository must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -99,7 +106,7 @@ public class AuditService {
         Objects.requireNonNull(action, "action must not be null");
 
         AuditEventEntity event = new AuditEventEntity(
-                entityType.trim(),
+                entityType.trim().toUpperCase(Locale.ROOT),
                 entityId,
                 action.trim(),
                 normalizeOptionalText(details),
@@ -130,7 +137,9 @@ public class AuditService {
                 from,
                 to
         );
-        Map<Long, String> usernames = loadUsernames();
+        Map<Long, String> usernames = loadUsernames(
+                filtered.stream().map(StockMovementEntity::getPerformedBy).toList()
+        );
         List<AuditLogResponse> responses = filtered.stream()
                 .map(movement -> toResponse(movement, usernames.get(movement.getPerformedBy())))
                 .toList();
@@ -172,14 +181,19 @@ public class AuditService {
     ) {
         validateTimeRange(from, to);
         String normalizedType = normalizeOptionalText(entityType);
-        Map<Long, String> usernames = loadUsernames();
-        List<AuditEventResponse> responses = fetchEventCandidates(normalizedType, entityId).stream()
-                .filter(e -> normalizedType == null || e.getEntityType().equalsIgnoreCase(normalizedType))
+        String upperType = normalizedType != null ? normalizedType.toUpperCase(Locale.ROOT) : null;
+        List<AuditEventEntity> matched = fetchEventCandidates(upperType, entityId).stream()
+                .filter(e -> upperType == null || e.getEntityType().equalsIgnoreCase(upperType))
                 .filter(e -> entityId == null || Objects.equals(e.getEntityId(), entityId))
                 .filter(e -> performedBy == null || Objects.equals(e.getPerformedBy(), performedBy))
                 .filter(e -> from == null || !e.getCreatedAt().isBefore(from))
                 .filter(e -> to == null || !e.getCreatedAt().isAfter(to))
                 .sorted(EVENT_NEWEST_FIRST)
+                .toList();
+        Map<Long, String> usernames = loadUsernames(
+                matched.stream().map(AuditEventEntity::getPerformedBy).toList()
+        );
+        List<AuditEventResponse> responses = matched.stream()
                 .map(e -> new AuditEventResponse(
                         e.getId(),
                         e.getEntityType(),
@@ -221,11 +235,23 @@ public class AuditService {
         );
     }
 
-    public Map<Long, String> loadUsernames() {
+    public Map<Long, String> loadUsernames(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> uniqueIds = new HashSet<>();
+        for (Long id : userIds) {
+            if (id != null) {
+                uniqueIds.add(id);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return Map.of();
+        }
         Map<Long, String> result = new HashMap<>();
-        jdbcTemplate.query("SELECT id, username FROM users", rs -> {
-            result.put(rs.getLong("id"), rs.getString("username"));
-        });
+        for (UserEntity user : userRepository.findAllById(uniqueIds)) {
+            result.put(user.getId(), user.getUsername());
+        }
         return result;
     }
 
@@ -268,11 +294,11 @@ public class AuditService {
         if (performedBy != null) {
             return performedBy;
         }
-        Long fallbackId = jdbcTemplate.queryForObject("SELECT MIN(id) FROM users", Long.class);
-        if (fallbackId == null) {
-            throw new IllegalStateException("Nem található felhasználó a készletmozgás naplózásához.");
-        }
-        return fallbackId;
+        return userRepository.findAll(PageRequest.of(0, 1, Sort.by(Sort.Direction.ASC, "id")))
+                .stream()
+                .findFirst()
+                .map(UserEntity::getId)
+                .orElseThrow(() -> new IllegalStateException("Nem található felhasználó a készletmozgás naplózásához."));
     }
 
     private String normalizeOptionalText(String value) {

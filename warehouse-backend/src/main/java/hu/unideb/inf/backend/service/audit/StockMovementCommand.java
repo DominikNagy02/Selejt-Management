@@ -29,6 +29,18 @@ public record StockMovementCommand(
             int quantity,
             Long performedBy
     ) {
+        return inbound(lot, item, toShelf, toTierLevel, quantity, null, performedBy);
+    }
+
+    public static StockMovementCommand inbound(
+            LotEntity lot,
+            InventoryItemEntity item,
+            ShelfEntity toShelf,
+            int toTierLevel,
+            int quantity,
+            TaskEntity task,
+            Long performedBy
+    ) {
         return new StockMovementCommand(
                 MovementType.INBOUND,
                 lot,
@@ -39,7 +51,7 @@ public record StockMovementCommand(
                 toTierLevel,
                 quantity,
                 null,
-                null,
+                task,
                 null,
                 performedBy
         );

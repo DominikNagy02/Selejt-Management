@@ -340,4 +340,27 @@ class InventoryTransferAndScrapIntegrationTest {
                 () -> inventoryService.scrap(new ScrapRequest(99999L, 1, "Hiányzó tétel"))
         );
     }
+
+    @Test
+    void transferRejectsMergingIntoBlockedTargetItemWithRollback() {
+        InboundResponse source = inventoryService.receive(new InboundRequest(
+                normalProduct.getId(), sourceShelf.getId(), 0, "BATCH-BLK-TR", null, 5
+        ));
+        InboundResponse target = inventoryService.receive(new InboundRequest(
+                normalProduct.getId(), targetShelf.getId(), 0, "BATCH-BLK-TR", null, 3
+        ));
+        InventoryItemEntity targetItem = inventoryItemRepository.findById(target.inventoryItemId()).orElseThrow();
+        targetItem.setStatus(InventoryStatus.BLOCKED);
+        inventoryItemRepository.saveAndFlush(targetItem);
+
+        InvalidTransferException ex = assertThrows(
+                InvalidTransferException.class,
+                () -> inventoryService.transfer(new TransferRequest(
+                        source.inventoryItemId(), sourceShelf.getId(), 0, targetShelf.getId(), 0, 2, "Összevonás"
+                ))
+        );
+        assertEquals(409, ex.getHttpStatus());
+        assertEquals(5, inventoryItemRepository.findById(source.inventoryItemId()).orElseThrow().getQuantity());
+        assertEquals(3, inventoryItemRepository.findById(target.inventoryItemId()).orElseThrow().getQuantity());
+    }
 }

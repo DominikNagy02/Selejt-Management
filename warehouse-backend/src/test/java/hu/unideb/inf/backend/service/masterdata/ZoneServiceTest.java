@@ -1,15 +1,24 @@
 package hu.unideb.inf.backend.service.masterdata;
 
+import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
+import hu.unideb.inf.backend.model.entity.LotEntity;
+import hu.unideb.inf.backend.model.entity.ProductEntity;
+import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.InventoryItemRepository;
+import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
+import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.core.exception.ZoneMismatchException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +28,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -40,13 +50,25 @@ class ZoneServiceTest {
     private WarehouseRepository warehouseRepository;
 
     @Mock
+    private ShelfRepository shelfRepository;
+
+    @Mock
+    private InventoryItemRepository inventoryItemRepository;
+
+    @Mock
     private AuditService auditService;
 
     private ZoneService zoneService;
 
     @BeforeEach
     void setUp() {
-        zoneService = new ZoneService(zoneRepository, warehouseRepository, auditService);
+        zoneService = new ZoneService(
+                zoneRepository,
+                warehouseRepository,
+                shelfRepository,
+                inventoryItemRepository,
+                auditService
+        );
     }
 
     @Test
@@ -154,6 +176,37 @@ class ZoneServiceTest {
 
         ZoneResponse deactivated = zoneService.deactivate(10L);
         assertFalse(deactivated.active());
+    }
+
+    @Test
+    void updateRejectsZoneTypeChangeWhenLiveStockRequiresPreviousZoneType() {
+        WarehouseEntity wh = warehouse(1L, "WH-01");
+        ZoneEntity existing = zone(10L, wh, "Z-A", "Normál", ZoneType.NORMAL, true);
+        ShelfEntity shelf = new ShelfEntity(
+                existing, "S-01", StorageType.RACK, 2,
+                new BigDecimal("100.000"), new BigDecimal("1.000000"), true
+        );
+        shelf.setId(50L);
+        ProductEntity normalProduct = new ProductEntity(
+                "SKU-N", "599001", "Normál", null,
+                new BigDecimal("1.000"), new BigDecimal("0.010000"), ZoneType.NORMAL, 1, true
+        );
+        LotEntity lot = new LotEntity(normalProduct, "LOT-1", null);
+        InventoryItemEntity liveItem = new InventoryItemEntity(
+                shelf, lot, 0, 3, 0, InventoryStatus.STORED, Instant.parse("2026-11-26T10:00:00Z")
+        );
+        InventoryItemEntity depletedItem = new InventoryItemEntity(
+                shelf, lot, 1, 0, 0, InventoryStatus.DEPLETED, Instant.parse("2026-11-26T10:00:00Z")
+        );
+
+        when(zoneRepository.findById(10L)).thenReturn(Optional.of(existing));
+        when(warehouseRepository.findById(1L)).thenReturn(Optional.of(wh));
+        when(shelfRepository.findByZoneId(10L)).thenReturn(List.of(shelf));
+        when(inventoryItemRepository.findByShelfId(50L)).thenReturn(List.of(depletedItem, liveItem));
+
+        assertThrows(ZoneMismatchException.class, () -> zoneService.update(
+                10L, new ZoneRequest(1L, "Z-A", "Hűtött", ZoneType.CHILLED, true)
+        ));
     }
 
     private WarehouseEntity warehouse(Long id, String code) {

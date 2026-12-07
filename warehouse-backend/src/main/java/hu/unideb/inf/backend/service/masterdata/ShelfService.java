@@ -1,17 +1,22 @@
 package hu.unideb.inf.backend.service.masterdata;
 
+import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
+import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.exception.CapacityViolation;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
+import hu.unideb.inf.core.exception.ZoneMismatchException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,11 +35,13 @@ public class ShelfService {
 
     private final ShelfRepository shelfRepository;
     private final ZoneRepository zoneRepository;
+    private final InventoryItemRepository inventoryItemRepository;
     private final AuditService auditService;
 
     public ShelfService(
             ShelfRepository shelfRepository,
             ZoneRepository zoneRepository,
+            InventoryItemRepository inventoryItemRepository,
             AuditService auditService
     ) {
         this.shelfRepository = Objects.requireNonNull(
@@ -44,6 +51,10 @@ public class ShelfService {
         this.zoneRepository = Objects.requireNonNull(
                 zoneRepository,
                 "zoneRepository must not be null"
+        );
+        this.inventoryItemRepository = Objects.requireNonNull(
+                inventoryItemRepository,
+                "inventoryItemRepository must not be null"
         );
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
     }
@@ -125,6 +136,7 @@ public class ShelfService {
         }
 
         ensureMaxNotBelowCurrent(code, entity, request.maxWeightKg(), request.maxVolumeM3());
+        validateLiveStockCompatibility(code, entity, zone, request.maxTiers());
 
         entity.setZone(zone);
         entity.setCode(code);
@@ -190,6 +202,55 @@ public class ShelfService {
         }
         if (!violations.isEmpty()) {
             throw new ShelfCapacityExceededException(shelfCode, violations);
+        }
+    }
+
+    private void validateLiveStockCompatibility(
+            String shelfCode,
+            ShelfEntity entity,
+            ZoneEntity targetZone,
+            int newMaxTiers
+    ) {
+        boolean tiersReduced = newMaxTiers < entity.getMaxTiers();
+        boolean zoneTypeChanged = entity.getZone().getZoneType() != targetZone.getZoneType();
+        if (!tiersReduced && !zoneTypeChanged) {
+            return;
+        }
+        List<InventoryItemEntity> liveItems = inventoryItemRepository.findByShelfId(entity.getId()).stream()
+                .filter(item -> item.getStatus() != InventoryStatus.DEPLETED && item.getQuantity() > 0)
+                .toList();
+        if (tiersReduced) {
+            int maxOccupiedTier = liveItems.stream()
+                    .mapToInt(InventoryItemEntity::getTierLevel)
+                    .filter(tier -> tier >= newMaxTiers)
+                    .max()
+                    .orElse(-1);
+            if (maxOccupiedTier >= 0) {
+                throw new ShelfCapacityExceededException(
+                        shelfCode,
+                        List.of(new CapacityViolation(
+                                "tiers",
+                                BigDecimal.valueOf(newMaxTiers),
+                                BigDecimal.valueOf(maxOccupiedTier + 1),
+                                "tier"
+                        )),
+                        "A polc (" + shelfCode + ") szintszáma nem csökkenthető " + newMaxTiers
+                                + " alá, mert a(z) " + maxOccupiedTier + ". szinten aktív készlet található."
+                );
+            }
+        }
+        if (zoneTypeChanged) {
+            for (InventoryItemEntity item : liveItems) {
+                ProductEntity product = item.getLot().getProduct();
+                if (product.getRequiredZoneType() != targetZone.getZoneType()) {
+                    throw new ZoneMismatchException(
+                            product.getSku(),
+                            product.getRequiredZoneType(),
+                            shelfCode,
+                            targetZone.getZoneType()
+                    );
+                }
+            }
         }
     }
 

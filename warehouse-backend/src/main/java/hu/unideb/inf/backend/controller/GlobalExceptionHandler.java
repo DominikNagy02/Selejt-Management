@@ -6,10 +6,15 @@ import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
 import hu.unideb.inf.core.exception.WmsBusinessException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -36,6 +41,8 @@ import java.util.Set;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     public static final String ERROR_URI_PREFIX = "https://smartwms.hu/errors/";
     public static final String VALIDATION_ERROR_CODE = "validation-failed";
     public static final String VALIDATION_ERROR_TITLE = "Validation Failed";
@@ -47,7 +54,7 @@ public class GlobalExceptionHandler {
     public static final String DATA_INTEGRITY_ERROR_CODE = "data-integrity-violation";
     public static final String DATA_INTEGRITY_ERROR_TITLE = "Data Integrity Violation";
     public static final String DATA_INTEGRITY_ERROR_DETAIL =
-            "Adatintegritási ütközés történt. A megadott érték valószínűleg már létezik vagy hivatkozott.";
+            "Adatintegritási ütközés miatt a művelet nem hajtható végre.";
     public static final String BAD_CREDENTIALS_DETAIL = "Hibás felhasználónév vagy jelszó.";
     public static final String MALFORMED_REQUEST_CODE = "malformed-request";
     public static final String MALFORMED_REQUEST_TITLE = "Malformed Request";
@@ -107,20 +114,6 @@ public class GlobalExceptionHandler {
                 OPTIMISTIC_LOCK_ERROR_CODE,
                 OPTIMISTIC_LOCK_ERROR_TITLE,
                 OPTIMISTIC_LOCK_ERROR_DETAIL,
-                request
-        );
-    }
-
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    public ProblemDetail handleDataIntegrityViolation(
-            DataIntegrityViolationException ex,
-            HttpServletRequest request
-    ) {
-        return problem(
-                HttpStatus.CONFLICT,
-                DATA_INTEGRITY_ERROR_CODE,
-                DATA_INTEGRITY_ERROR_TITLE,
-                DATA_INTEGRITY_ERROR_DETAIL,
                 request
         );
     }
@@ -242,6 +235,44 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrityViolation(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Data integrity violation on {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+        return problem(
+                HttpStatus.CONFLICT,
+                DATA_INTEGRITY_ERROR_CODE,
+                DATA_INTEGRITY_ERROR_TITLE,
+                DATA_INTEGRITY_ERROR_DETAIL,
+                request
+        );
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleConstraintViolation(
+            ConstraintViolationException ex,
+            HttpServletRequest request
+    ) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
+            String path = violation.getPropertyPath() != null ? violation.getPropertyPath().toString() : "parameter";
+            String message = violation.getMessage() != null ? violation.getMessage() : "Invalid value";
+            errors.putIfAbsent(path, message);
+        }
+
+        ProblemDetail pd = problem(
+                HttpStatus.BAD_REQUEST,
+                VALIDATION_ERROR_CODE,
+                VALIDATION_ERROR_TITLE,
+                VALIDATION_ERROR_DETAIL,
+                request
+        );
+        pd.setProperty("errors", errors);
+        return pd;
+    }
+
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ProblemDetail> handleMethodNotAllowed(
             HttpRequestMethodNotSupportedException ex,
@@ -254,7 +285,8 @@ public class GlobalExceptionHandler {
                 "A HTTP metódus nem támogatott ezen a végponton: " + ex.getMethod(),
                 request
         );
-        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON);
         Set<HttpMethod> supportedMethods = ex.getSupportedHttpMethods();
         if (supportedMethods != null && !supportedMethods.isEmpty()) {
             builder.allow(supportedMethods.toArray(HttpMethod[]::new));
@@ -267,6 +299,7 @@ public class GlobalExceptionHandler {
             Exception ex,
             HttpServletRequest request
     ) {
+        log.error("Unexpected error handling {} {}", request.getMethod(), request.getRequestURI(), ex);
         return problem(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 INTERNAL_ERROR_CODE,

@@ -361,15 +361,16 @@ class AuditAndReportIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
-        // Audit events endpoint
+        // Audit events endpoint (case-insensitive entityType filter)
         mockMvc.perform(get("/api/v1/audit-log/events")
-                        .param("entityType", "TASK")
+                        .param("entityType", "task")
                         .param("entityId", openTask.id().toString())
                         .param("performedBy", dispatcherId.toString())
                         .param("from", before.toString())
                         .param("to", after.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].entityType").value("TASK"))
                 .andExpect(jsonPath("$.content[0].action").value("CREATED"))
                 .andExpect(jsonPath("$.content[0].performedByUsername").value("f10_disp"));
 

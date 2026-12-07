@@ -18,6 +18,7 @@ import hu.unideb.inf.core.dto.ScrapRequest;
 import hu.unideb.inf.core.dto.TransferRequest;
 import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.exception.InsufficientStockException;
+import hu.unideb.inf.core.exception.InvalidTransferException;
 import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import org.springframework.data.domain.Pageable;
@@ -113,11 +114,16 @@ public class InventoryService {
 
     @Transactional
     public InboundResponse receive(InboundRequest request) {
-        return receive(request, null);
+        return receive(request, null, null);
     }
 
     @Transactional
     public InboundResponse receive(InboundRequest request, Long performedBy) {
+        return receive(request, performedBy, null);
+    }
+
+    @Transactional
+    public InboundResponse receive(InboundRequest request, Long performedBy, TaskEntity task) {
         InboundValidationContext context = inboundValidator.validate(request);
         Instant now = Instant.now(clock);
 
@@ -138,6 +144,7 @@ public class InventoryService {
                 savedShelf,
                 savedItem.getTierLevel(),
                 request.quantity(),
+                task,
                 performedBy
         ));
 
@@ -343,6 +350,9 @@ public class InventoryService {
             int movedQuantity,
             Instant sourceReceivedAt
     ) {
+        if (existing.getStatus() == InventoryStatus.BLOCKED) {
+            throw blockedTargetMergeConflict(existing);
+        }
         if (existing.getStatus() == InventoryStatus.DEPLETED) {
             existing.setStatus(InventoryStatus.STORED);
             existing.setQuantity(movedQuantity);
@@ -398,6 +408,9 @@ public class InventoryService {
             int incomingQuantity,
             Instant now
     ) {
+        if (existing.getStatus() == InventoryStatus.BLOCKED) {
+            throw blockedTargetMergeConflict(existing);
+        }
         if (existing.getStatus() == InventoryStatus.DEPLETED) {
             existing.setStatus(InventoryStatus.STORED);
             existing.setQuantity(incomingQuantity);
@@ -407,6 +420,14 @@ public class InventoryService {
             existing.setQuantity(existing.getQuantity() + incomingQuantity);
         }
         return existing;
+    }
+
+    private InvalidTransferException blockedTargetMergeConflict(InventoryItemEntity existing) {
+        return new InvalidTransferException(
+                409,
+                "A célhelyen lévő készlettétel (#" + existing.getId()
+                        + ") BLOCKED státuszú, ezért nem bővíthető."
+        );
     }
 
     private InboundResponse toResponse(InventoryItemEntity item) {

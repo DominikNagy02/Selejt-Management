@@ -8,9 +8,16 @@ public record CancelRequest(
         String reason
 ) {
     public static String resolveReason(String queryReason, CancelRequest body) {
-        if (queryReason != null && !queryReason.isBlank()) {
-            return queryReason;
+        String resolved = (queryReason != null && !queryReason.isBlank())
+                ? queryReason
+                : (body != null ? body.reason() : queryReason);
+        if (resolved != null && resolved.length() > ValidationConstants.REASON_MAX_LENGTH) {
+            throw new IllegalArgumentException(
+                    "A megszakítás indoklása legfeljebb "
+                            + ValidationConstants.REASON_MAX_LENGTH
+                            + " karakter lehet."
+            );
         }
-        return body != null ? body.reason() : queryReason;
+        return resolved;
     }
 }
