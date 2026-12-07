@@ -16,8 +16,8 @@ import java.util.function.Consumer;
 
 public class TransferController {
 
-    private static final String DEMO_SOURCE_SHELF = "S-04-12";
-    private static final String DEMO_TARGET_SHELF = "S-02-05";
+    private static final String DEMO_SOURCE_SHELF = "S-NORM-01";
+    private static final String DEMO_TARGET_SHELF = "S-NORM-02";
 
     private TransferPresenter presenter;
     private Consumer<String> statusUpdater;

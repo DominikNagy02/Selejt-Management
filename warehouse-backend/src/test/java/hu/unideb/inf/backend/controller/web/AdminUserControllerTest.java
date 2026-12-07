@@ -5,6 +5,7 @@ import hu.unideb.inf.backend.service.facade.AdminViewFacade;
 import hu.unideb.inf.core.dto.UserCreateRequest;
 import hu.unideb.inf.core.dto.UserResponse;
 import hu.unideb.inf.core.enums.Role;
+import hu.unideb.inf.core.exception.ForbiddenOperationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -153,5 +154,17 @@ class AdminUserControllerTest {
                 .andExpect(flash().attribute("successMessage", "Felhasználói fiók sikeresen aktiválva: admin"));
 
         verify(adminViewFacade, times(2)).toggleUserActive(1L);
+    }
+
+    @Test
+    @DisplayName("POST /admin/users/{id}/toggle when self-deactivation is forbidden should redirect with flash errorMessage")
+    void toggleUserActive_whenForbiddenOperation_shouldRedirectWithFlashError() throws Exception {
+        String message = "A saját fiók inaktiválása nem engedélyezett.";
+        given(adminViewFacade.toggleUserActive(1L)).willThrow(new ForbiddenOperationException(message));
+
+        mockMvc.perform(post("/admin/users/1/toggle"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("errorMessage", message));
     }
 }

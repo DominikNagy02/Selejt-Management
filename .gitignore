@@ -49,3 +49,9 @@ projekt_terv*
 
 ### Feladatlisták ###
 *[Ff][Ee][Ll][Aa][Dd][Aa][Tt][Ll][Ii][Ss][Tt][Aa]*
+
+### Helyi H2 adatbázis fájlok ###
+data/
+*.mv.db
+*.trace.db
+

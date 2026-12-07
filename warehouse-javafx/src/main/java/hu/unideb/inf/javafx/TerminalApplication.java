@@ -26,12 +26,12 @@ import java.io.IOException;
 
 public class TerminalApplication extends Application {
 
-    private static final String DEMO_BARCODE = "5991234567890";
+    private static final String DEMO_BARCODE = "5991000000011";
 
     private final TerminalSession session = new TerminalSession();
     private final MockWmsTerminalApi mockApi = new MockWmsTerminalApi();
     private final HttpWmsTerminalApi httpApi = new HttpWmsTerminalApi(session);
-    private boolean demoMode = true;
+    private boolean demoMode = false;
     private InboundController activeInboundController;
     private TaskExecutionController activeTaskController;
     private TransferController activeTransferController;

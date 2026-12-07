@@ -4,6 +4,8 @@ import hu.unideb.inf.backend.service.facade.AdminViewFacade;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.core.exception.WmsBusinessException;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -71,22 +73,32 @@ public class AdminProductController {
             Model model,
             RedirectAttributes redirectAttributes) {
         if (bindingResult.hasErrors()) {
-            model.addAttribute("activeMenu", "products");
-            model.addAttribute("zoneTypes", ZoneType.values());
-            model.addAttribute("isEdit", false);
-            model.addAttribute("productId", null);
-            model.addAttribute("currentUsername", adminViewFacade.getCurrentUsername());
-            model.addAttribute("currentUserRole", adminViewFacade.getCurrentUserRole());
+            populateFormAttributes(model, false, null);
             return "admin/products/form";
         }
-        adminViewFacade.createProduct(productRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Termék sikeresen rögzítve!");
-        return "redirect:/admin/products";
+        try {
+            adminViewFacade.createProduct(productRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Termék sikeresen rögzítve!");
+            return "redirect:/admin/products";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateFormAttributes(model, false, null);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/products/form";
+        }
     }
 
     @GetMapping("/{id}/edit")
-    public String showEditForm(@PathVariable("id") Long id, Model model) {
-        ProductResponse product = adminViewFacade.getProductById(id);
+    public String showEditForm(
+            @PathVariable("id") Long id,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        ProductResponse product;
+        try {
+            product = adminViewFacade.getProductById(id);
+        } catch (ResourceNotFoundException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+            return "redirect:/admin/products";
+        }
         ProductRequest productRequest = new ProductRequest(
                 product.sku(),
                 product.barcode(),
@@ -117,16 +129,26 @@ public class AdminProductController {
             Model model,
             RedirectAttributes redirectAttributes) {
         if (bindingResult.hasErrors()) {
-            model.addAttribute("activeMenu", "products");
-            model.addAttribute("zoneTypes", ZoneType.values());
-            model.addAttribute("isEdit", true);
-            model.addAttribute("productId", id);
-            model.addAttribute("currentUsername", adminViewFacade.getCurrentUsername());
-            model.addAttribute("currentUserRole", adminViewFacade.getCurrentUserRole());
+            populateFormAttributes(model, true, id);
             return "admin/products/form";
         }
-        adminViewFacade.updateProduct(id, productRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Termék sikeresen módosítva!");
-        return "redirect:/admin/products";
+        try {
+            adminViewFacade.updateProduct(id, productRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Termék sikeresen módosítva!");
+            return "redirect:/admin/products";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateFormAttributes(model, true, id);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/products/form";
+        }
+    }
+
+    private void populateFormAttributes(Model model, boolean isEdit, Long productId) {
+        model.addAttribute("activeMenu", "products");
+        model.addAttribute("zoneTypes", ZoneType.values());
+        model.addAttribute("isEdit", isEdit);
+        model.addAttribute("productId", productId);
+        model.addAttribute("currentUsername", adminViewFacade.getCurrentUsername());
+        model.addAttribute("currentUserRole", adminViewFacade.getCurrentUserRole());
     }
 }

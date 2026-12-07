@@ -11,6 +11,7 @@ import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
 import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -249,5 +250,38 @@ class AdminInventoryControllerTest {
                 .andExpect(view().name("admin/inventory/inbound-form"))
                 .andExpect(model().attribute("errorMessage", "A választott polc súly- vagy térfogatkapacitása nem elegendő."))
                 .andExpect(content().string(containsString("súly- vagy térfogatkapacitása nem elegendő")));
+    }
+
+    @Test
+    @DisplayName("GET /admin/inventory/new when productId is not found should redirect to /admin/inventory with flash errorMessage")
+    void showInboundForm_whenProductNotFound_shouldRedirectWithFlashError() throws Exception {
+        ResourceNotFoundException notFound = ResourceNotFoundException.of("Product", 999L);
+        given(adminViewFacade.suggestShelves(999L, 5)).willThrow(notFound);
+
+        mockMvc.perform(get("/admin/inventory/new")
+                        .param("productId", "999")
+                        .param("quantity", "5"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/inventory"))
+                .andExpect(flash().attribute("errorMessage", notFound.getMessage()));
+    }
+
+    @Test
+    @DisplayName("POST /admin/inventory/new when productId is not found should gracefully render form with errorMessage")
+    void registerInbound_whenProductNotFound_shouldReturnFormWithErrorMessage() throws Exception {
+        ResourceNotFoundException notFound = ResourceNotFoundException.of("Product", 999L);
+        given(adminViewFacade.registerInbound(any(InboundRequest.class))).willThrow(notFound);
+        given(adminViewFacade.suggestShelves(999L, 5)).willThrow(notFound);
+
+        mockMvc.perform(post("/admin/inventory/new")
+                        .param("productId", "999")
+                        .param("shelfId", "1")
+                        .param("tierLevel", "0")
+                        .param("batchNumber", "LOT-MISS")
+                        .param("quantity", "5"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/inventory/inbound-form"))
+                .andExpect(model().attribute("errorMessage", notFound.getMessage()))
+                .andExpect(model().attribute("shelfSuggestions", List.of()));
     }
 }

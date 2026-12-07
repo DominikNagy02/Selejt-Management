@@ -29,6 +29,7 @@ import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -42,6 +43,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Service
+@Profile("demo")
 public class DemoAdminViewFacade implements AdminViewFacade {
 
     private final Clock clock;

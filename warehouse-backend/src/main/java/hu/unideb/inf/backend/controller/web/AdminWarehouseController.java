@@ -9,6 +9,8 @@ import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.core.exception.WmsBusinessException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
@@ -60,14 +62,31 @@ public class AdminWarehouseController {
             model.addAttribute("warehouseId", null);
             return "admin/warehouses/warehouse-form";
         }
-        adminViewFacade.createWarehouse(warehouseRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Raktár sikeresen rögzítve!");
-        return "redirect:/admin/warehouses";
+        try {
+            adminViewFacade.createWarehouse(warehouseRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Raktár sikeresen rögzítve!");
+            return "redirect:/admin/warehouses";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateLayoutAttributes(model);
+            model.addAttribute("isEdit", false);
+            model.addAttribute("warehouseId", null);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/warehouses/warehouse-form";
+        }
     }
 
     @GetMapping("/{id}/edit")
-    public String showEditWarehouseForm(@PathVariable("id") Long id, Model model) {
-        WarehouseResponse warehouse = adminViewFacade.getWarehouseById(id);
+    public String showEditWarehouseForm(
+            @PathVariable("id") Long id,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        WarehouseResponse warehouse;
+        try {
+            warehouse = adminViewFacade.getWarehouseById(id);
+        } catch (ResourceNotFoundException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+            return "redirect:/admin/warehouses";
+        }
         populateLayoutAttributes(model);
         model.addAttribute("warehouseRequest", new WarehouseRequest(
                 warehouse.code(),
@@ -93,16 +112,28 @@ public class AdminWarehouseController {
             model.addAttribute("warehouseId", id);
             return "admin/warehouses/warehouse-form";
         }
-        adminViewFacade.updateWarehouse(id, warehouseRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Raktár sikeresen módosítva!");
-        return "redirect:/admin/warehouses";
+        try {
+            adminViewFacade.updateWarehouse(id, warehouseRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Raktár sikeresen módosítva!");
+            return "redirect:/admin/warehouses";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateLayoutAttributes(model);
+            model.addAttribute("isEdit", true);
+            model.addAttribute("warehouseId", id);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/warehouses/warehouse-form";
+        }
     }
 
     @PostMapping("/{id}/toggle")
     public String toggleWarehouseActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
-        WarehouseResponse updated = adminViewFacade.toggleWarehouseActive(id);
-        redirectAttributes.addFlashAttribute("successMessage",
-                updated.active() ? "Raktár sikeresen aktiválva!" : "Raktár sikeresen inaktiválva!");
+        try {
+            WarehouseResponse updated = adminViewFacade.toggleWarehouseActive(id);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    updated.active() ? "Raktár sikeresen aktiválva!" : "Raktár sikeresen inaktiválva!");
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
         return "redirect:/admin/warehouses";
     }
 
@@ -125,14 +156,29 @@ public class AdminWarehouseController {
             populateZoneFormAttributes(model, false, null);
             return "admin/warehouses/zone-form";
         }
-        adminViewFacade.createZone(zoneRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Tárolózóna sikeresen rögzítve!");
-        return "redirect:/admin/warehouses";
+        try {
+            adminViewFacade.createZone(zoneRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Tárolózóna sikeresen rögzítve!");
+            return "redirect:/admin/warehouses";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateZoneFormAttributes(model, false, null);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/warehouses/zone-form";
+        }
     }
 
     @GetMapping("/zones/{id}/edit")
-    public String showEditZoneForm(@PathVariable("id") Long id, Model model) {
-        ZoneResponse zone = adminViewFacade.getZoneById(id);
+    public String showEditZoneForm(
+            @PathVariable("id") Long id,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        ZoneResponse zone;
+        try {
+            zone = adminViewFacade.getZoneById(id);
+        } catch (ResourceNotFoundException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+            return "redirect:/admin/warehouses";
+        }
         populateZoneFormAttributes(model, true, id);
         model.addAttribute("zoneRequest", new ZoneRequest(
                 zone.warehouseId(),
@@ -155,16 +201,26 @@ public class AdminWarehouseController {
             populateZoneFormAttributes(model, true, id);
             return "admin/warehouses/zone-form";
         }
-        adminViewFacade.updateZone(id, zoneRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Tárolózóna sikeresen módosítva!");
-        return "redirect:/admin/warehouses";
+        try {
+            adminViewFacade.updateZone(id, zoneRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Tárolózóna sikeresen módosítva!");
+            return "redirect:/admin/warehouses";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateZoneFormAttributes(model, true, id);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/warehouses/zone-form";
+        }
     }
 
     @PostMapping("/zones/{id}/toggle")
     public String toggleZoneActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
-        ZoneResponse updated = adminViewFacade.toggleZoneActive(id);
-        redirectAttributes.addFlashAttribute("successMessage",
-                updated.active() ? "Tárolózóna sikeresen aktiválva!" : "Tárolózóna sikeresen inaktiválva!");
+        try {
+            ZoneResponse updated = adminViewFacade.toggleZoneActive(id);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    updated.active() ? "Tárolózóna sikeresen aktiválva!" : "Tárolózóna sikeresen inaktiválva!");
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
         return "redirect:/admin/warehouses";
     }
 
@@ -195,14 +251,29 @@ public class AdminWarehouseController {
             populateShelfFormAttributes(model, false, null);
             return "admin/warehouses/shelf-form";
         }
-        adminViewFacade.createShelf(shelfRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Polc sikeresen rögzítve!");
-        return "redirect:/admin/warehouses";
+        try {
+            adminViewFacade.createShelf(shelfRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Polc sikeresen rögzítve!");
+            return "redirect:/admin/warehouses";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateShelfFormAttributes(model, false, null);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/warehouses/shelf-form";
+        }
     }
 
     @GetMapping("/shelves/{id}/edit")
-    public String showEditShelfForm(@PathVariable("id") Long id, Model model) {
-        ShelfResponse shelf = adminViewFacade.getShelfById(id);
+    public String showEditShelfForm(
+            @PathVariable("id") Long id,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        ShelfResponse shelf;
+        try {
+            shelf = adminViewFacade.getShelfById(id);
+        } catch (ResourceNotFoundException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+            return "redirect:/admin/warehouses";
+        }
         populateShelfFormAttributes(model, true, id);
         model.addAttribute("shelfRequest", new ShelfRequest(
                 shelf.zoneId(),
@@ -223,7 +294,13 @@ public class AdminWarehouseController {
             BindingResult bindingResult,
             Model model,
             RedirectAttributes redirectAttributes) {
-        ShelfResponse existing = adminViewFacade.getShelfById(id);
+        ShelfResponse existing;
+        try {
+            existing = adminViewFacade.getShelfById(id);
+        } catch (ResourceNotFoundException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+            return "redirect:/admin/warehouses";
+        }
         if (!bindingResult.hasFieldErrors("maxWeightKg")
                 && shelfRequest.maxWeightKg() != null
                 && shelfRequest.maxWeightKg().compareTo(existing.currentWeightKg()) < 0) {
@@ -246,16 +323,26 @@ public class AdminWarehouseController {
             populateShelfFormAttributes(model, true, id);
             return "admin/warehouses/shelf-form";
         }
-        adminViewFacade.updateShelf(id, shelfRequest);
-        redirectAttributes.addFlashAttribute("successMessage", "Polc sikeresen módosítva!");
-        return "redirect:/admin/warehouses";
+        try {
+            adminViewFacade.updateShelf(id, shelfRequest);
+            redirectAttributes.addFlashAttribute("successMessage", "Polc sikeresen módosítva!");
+            return "redirect:/admin/warehouses";
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            populateShelfFormAttributes(model, true, id);
+            model.addAttribute("errorMessage", ex.getMessage());
+            return "admin/warehouses/shelf-form";
+        }
     }
 
     @PostMapping("/shelves/{id}/toggle")
     public String toggleShelfActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
-        ShelfResponse updated = adminViewFacade.toggleShelfActive(id);
-        redirectAttributes.addFlashAttribute("successMessage",
-                updated.active() ? "Polc sikeresen aktiválva!" : "Polc sikeresen inaktiválva!");
+        try {
+            ShelfResponse updated = adminViewFacade.toggleShelfActive(id);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    updated.active() ? "Polc sikeresen aktiválva!" : "Polc sikeresen inaktiválva!");
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
         return "redirect:/admin/warehouses";
     }
 
