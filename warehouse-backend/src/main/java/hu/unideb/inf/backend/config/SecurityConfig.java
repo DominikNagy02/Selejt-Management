@@ -5,6 +5,7 @@ import hu.unideb.inf.backend.security.JwtAuthenticationFilter;
 import hu.unideb.inf.backend.security.JwtTokenService;
 import hu.unideb.inf.backend.security.ProblemDetailAccessDeniedHandler;
 import hu.unideb.inf.backend.security.ProblemDetailAuthenticationEntryPoint;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,6 +26,7 @@ import java.time.Clock;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
+@EnableConfigurationProperties(JwtProperties.class)
 public class SecurityConfig {
 
     @Bean
