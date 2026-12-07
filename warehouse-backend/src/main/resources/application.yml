@@ -12,3 +12,7 @@ wms:
     strategy: FEFO
   reservation:
     timeout-minutes: 30
+  security:
+    jwt:
+      secret: ${JWT_SECRET:smart-wms-dev-secret-key-at-least-32-chars-long-2026}
+      expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}
