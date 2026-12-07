@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx/17"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="hu.unideb.inf.javafx.controller.TaskExecutionController"
+      spacing="14"
+      maxWidth="960">
+
+    <HBox spacing="12" alignment="CENTER_LEFT">
+        <Label text="FELADAT-VÉGREHAJTÁS (F3)" styleClass="status-title"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button fx:id="refreshButton" text="Lista frissítése" onAction="#onRefreshTasks"/>
+    </HBox>
+
+    <!-- Kiosztott feladatok listája -->
+    <ListView fx:id="tasksListView" prefHeight="190"/>
+
+    <!-- Kijelölt feladat részletei -->
+    <Label fx:id="taskDetailsLabel" text="Válassz ki egy feladatot a listából."
+           styleClass="status-badge" maxWidth="Infinity" wrapText="true"/>
+
+    <!-- 1. lépés: Elfogadás (PENDING -> IN_PROGRESS) -->
+    <HBox spacing="12" alignment="CENTER_LEFT">
+        <Button fx:id="acceptButton" text="Feladat elfogadása" onAction="#onAcceptTask"/>
+        <Label fx:id="expectedShelfLabel" text="Elvárt polc: -" styleClass="status-badge"/>
+    </HBox>
+
+    <!-- 2. lépés: Polc visszaigazolása és lezárás (IN_PROGRESS -> COMPLETED) -->
+    <GridPane hgap="14" vgap="10">
+        <columnConstraints>
+            <ColumnConstraints minWidth="150"/>
+            <ColumnConstraints hgrow="ALWAYS"/>
+            <ColumnConstraints minWidth="150"/>
+            <ColumnConstraints hgrow="ALWAYS"/>
+        </columnConstraints>
+
+        <Label text="Beolvasott polckód:" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+        <TextField fx:id="scannedShelfField" promptText="pl. S-04-12 (F8: szimuláció)"
+                   onAction="#onCompleteTask"
+                   GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+
+        <Label text="Teljesített mennyiség:" GridPane.rowIndex="0" GridPane.columnIndex="2"/>
+        <TextField fx:id="completedQuantityField" promptText="pl. 25"
+                   onAction="#onCompleteTask"
+                   GridPane.rowIndex="0" GridPane.columnIndex="3"/>
+
+        <Label text="Megjegyzés (opcionális):" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+        <TextField fx:id="noteField" promptText="pl. Rendben kiszedve"
+                   onAction="#onCompleteTask"
+                   GridPane.rowIndex="1" GridPane.columnIndex="1" GridPane.columnSpan="3"/>
+    </GridPane>
+
+    <HBox spacing="12" alignment="CENTER_LEFT">
+        <Button fx:id="completeButton" text="Feladat lezárása (ENTER)" styleClass="primary-button"
+                onAction="#onCompleteTask"/>
+    </HBox>
+
+    <Label fx:id="feedbackLabel" visible="false" managed="false" wrapText="true"
+           maxWidth="Infinity"/>
+</VBox>

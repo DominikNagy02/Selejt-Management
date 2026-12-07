@@ -33,7 +33,7 @@ public class DuplicateResourceException extends WmsBusinessException {
         Objects.requireNonNull(field, "field must not be null");
         Objects.requireNonNull(value, "value must not be null");
         return String.format(
-                "A megadott %s erőforrás már létezik (%s: %s).",
+                "A(z) %s erőforrás már létezik (%s: %s).",
                 resourceType, field, value
         );
     }
