@@ -4,9 +4,11 @@ import hu.unideb.inf.javafx.controller.InboundController;
 import hu.unideb.inf.javafx.controller.LoginController;
 import hu.unideb.inf.javafx.controller.TaskExecutionController;
 import hu.unideb.inf.javafx.controller.TerminalShellController;
+import hu.unideb.inf.javafx.controller.TransferController;
 import hu.unideb.inf.javafx.model.InboundPresenter;
 import hu.unideb.inf.javafx.model.LoginPresenter;
 import hu.unideb.inf.javafx.model.TaskExecutionPresenter;
+import hu.unideb.inf.javafx.model.TransferPresenter;
 import hu.unideb.inf.javafx.service.HttpWmsTerminalApi;
 import hu.unideb.inf.javafx.service.MockWmsTerminalApi;
 import hu.unideb.inf.javafx.service.TerminalSession;
@@ -29,6 +31,7 @@ public class TerminalApplication extends Application {
     private boolean demoMode = true;
     private InboundController activeInboundController;
     private TaskExecutionController activeTaskController;
+    private TransferController activeTransferController;
 
     @Override
     public void start(Stage stage) throws IOException {
@@ -58,11 +61,20 @@ public class TerminalApplication extends Application {
                     }
                     openTasksSafe(shell);
                 }
+                case OPEN_TRANSFER -> {
+                    if (!session.isAuthenticated()) {
+                        shell.setStatusMessage("Az áthelyezéshez előbb jelentkezz be!");
+                        return;
+                    }
+                    openTransferSafe(shell);
+                }
                 case SIMULATE_SCAN -> {
                     if (activeInboundController != null) {
                         activeInboundController.handleSimulatedScan(DEMO_BARCODE);
                     } else if (activeTaskController != null) {
                         activeTaskController.handleSimulatedShelfScan();
+                    } else if (activeTransferController != null) {
+                        activeTransferController.handleSimulatedScan();
                     } else {
                         shell.setStatusMessage("Szkenner szimuláció csak aktív műveleti képernyőn elérhető.");
                     }
@@ -137,9 +149,23 @@ public class TerminalApplication extends Application {
         shell.setStatusMessage("Feladatok aktív");
     }
 
+    private void showTransfer(TerminalShellController shell) throws IOException {
+        clearActiveViews();
+        FXMLLoader loader = new FXMLLoader(
+                TerminalApplication.class.getResource("/fxml/transfer-view.fxml")
+        );
+        Node view = loader.load();
+        TransferController controller = loader.getController();
+        controller.init(new TransferPresenter(activeApi()), shell::setStatusMessage);
+        this.activeTransferController = controller;
+        shell.setContent(view);
+        shell.setStatusMessage("Készletáthelyezés aktív");
+    }
+
     private void clearActiveViews() {
         this.activeInboundController = null;
         this.activeTaskController = null;
+        this.activeTransferController = null;
     }
 
     private void showLoginSafe(TerminalShellController shell) {
@@ -163,6 +189,14 @@ public class TerminalApplication extends Application {
             showTasks(shell);
         } catch (IOException e) {
             shell.setStatusMessage("Hiba a feladatok képernyő betöltésekor");
+        }
+    }
+
+    private void openTransferSafe(TerminalShellController shell) {
+        try {
+            showTransfer(shell);
+        } catch (IOException e) {
+            shell.setStatusMessage("Hiba az áthelyezés képernyő betöltésekor");
         }
     }
 
