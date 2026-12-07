@@ -1,16 +1,23 @@
 package hu.unideb.inf.backend.service.masterdata;
 
+import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
+import hu.unideb.inf.backend.model.entity.ProductEntity;
+import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.InventoryItemRepository;
+import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
+import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.core.exception.ZoneMismatchException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,11 +34,15 @@ public class ZoneService {
 
     private final ZoneRepository zoneRepository;
     private final WarehouseRepository warehouseRepository;
+    private final ShelfRepository shelfRepository;
+    private final InventoryItemRepository inventoryItemRepository;
     private final AuditService auditService;
 
     public ZoneService(
             ZoneRepository zoneRepository,
             WarehouseRepository warehouseRepository,
+            ShelfRepository shelfRepository,
+            InventoryItemRepository inventoryItemRepository,
             AuditService auditService
     ) {
         this.zoneRepository = Objects.requireNonNull(
@@ -41,6 +52,14 @@ public class ZoneService {
         this.warehouseRepository = Objects.requireNonNull(
                 warehouseRepository,
                 "warehouseRepository must not be null"
+        );
+        this.shelfRepository = Objects.requireNonNull(
+                shelfRepository,
+                "shelfRepository must not be null"
+        );
+        this.inventoryItemRepository = Objects.requireNonNull(
+                inventoryItemRepository,
+                "inventoryItemRepository must not be null"
         );
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
     }
@@ -114,6 +133,10 @@ public class ZoneService {
             throw DuplicateResourceException.of(RESOURCE_TYPE, "code", code);
         }
 
+        if (entity.getZoneType() != request.zoneType()) {
+            validateLiveStockZoneType(entity, request.zoneType());
+        }
+
         entity.setWarehouse(warehouse);
         entity.setCode(code);
         entity.setName(request.name().trim());
@@ -133,6 +156,25 @@ public class ZoneService {
         ZoneEntity saved = zoneRepository.save(entity);
         auditService.recordEvent("ZONE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), null);
         return toResponse(saved);
+    }
+
+    private void validateLiveStockZoneType(ZoneEntity zone, ZoneType newZoneType) {
+        for (ShelfEntity shelf : shelfRepository.findByZoneId(zone.getId())) {
+            for (InventoryItemEntity item : inventoryItemRepository.findByShelfId(shelf.getId())) {
+                if (item.getStatus() == InventoryStatus.DEPLETED || item.getQuantity() <= 0) {
+                    continue;
+                }
+                ProductEntity product = item.getLot().getProduct();
+                if (product.getRequiredZoneType() != newZoneType) {
+                    throw new ZoneMismatchException(
+                            product.getSku(),
+                            product.getRequiredZoneType(),
+                            shelf.getCode(),
+                            newZoneType
+                    );
+                }
+            }
+        }
     }
 
     private ZoneEntity getZoneOrThrow(Long id) {

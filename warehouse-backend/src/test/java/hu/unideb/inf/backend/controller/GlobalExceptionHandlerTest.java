@@ -7,24 +7,36 @@ import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ShelfCapacityExceededException;
 import jakarta.persistence.OptimisticLockException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Path;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.MethodParameter;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -38,19 +50,28 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = GlobalExceptionHandlerTest.TestErrorController.class)
+@AutoConfigureMockMvc(addFilters = false)
 @Import({GlobalExceptionHandler.class, GlobalExceptionHandlerTest.TestErrorController.class, GlobalExceptionHandlerTest.FixedClockConfig.class})
+@ActiveProfiles("test")
 class GlobalExceptionHandlerTest {
 
     private static final Instant FIXED_INSTANT = Instant.parse("2026-10-20T14:30:00Z");
@@ -237,12 +258,91 @@ class GlobalExceptionHandlerTest {
     void mapsUnsupportedHttpMethodTo405ProblemDetail() throws Exception {
         mockMvc.perform(delete("/api/v1/unexpected-error"))
                 .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(HttpHeaders.ALLOW, containsString("GET")))
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/method-not-allowed"))
                 .andExpect(jsonPath("$.title").value("Method Not Allowed"))
                 .andExpect(jsonPath("$.status").value(405))
                 .andExpect(jsonPath("$.detail").value("A HTTP metódus nem támogatott ezen a végponton: DELETE"))
                 .andExpect(jsonPath("$.instance").value("/api/v1/unexpected-error"))
                 .andExpect(jsonPath("$.timestamp").value("2026-10-20T14:30:00Z"));
+
+        GlobalExceptionHandler handler = new GlobalExceptionHandler(Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC));
+        ResponseEntity<ProblemDetail> withoutSupported = handler.handleMethodNotAllowed(
+                new HttpRequestMethodNotSupportedException("PATCH"),
+                new MockHttpServletRequest("PATCH", "/api/v1/test")
+        );
+        assertEquals(405, withoutSupported.getStatusCode().value());
+    }
+
+    @Test
+    void mapsAuthenticationAccessDeniedAndDataIntegrityExceptionsToRfc7807ProblemDetails() throws Exception {
+        mockMvc.perform(get("/api/v1/test/bad-credentials"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/unauthorized"))
+                .andExpect(jsonPath("$.title").value("Unauthorized"))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.detail").value("Hibás felhasználónév vagy jelszó."));
+
+        mockMvc.perform(get("/api/v1/test/disabled-account"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/unauthorized"))
+                .andExpect(jsonPath("$.detail").value("Hibás felhasználónév vagy jelszó."));
+
+        mockMvc.perform(get("/api/v1/test/access-denied"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden"))
+                .andExpect(jsonPath("$.title").value("Forbidden"))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.detail").value("Nincs jogosultsága a kért művelet végrehajtásához."));
+
+        mockMvc.perform(post("/api/v1/test/data-integrity"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/data-integrity-violation"))
+                .andExpect(jsonPath("$.title").value("Data Integrity Violation"))
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void mapsDataIntegrityAndConstraintViolationsCleanly() throws Exception {
+        mockMvc.perform(post("/api/v1/test/data-integrity"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/data-integrity-violation"))
+                .andExpect(jsonPath("$.title").value("Data Integrity Violation"))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("Adatintegritási ütközés miatt a művelet nem hajtható végre."));
+
+        mockMvc.perform(post("/api/v1/test/constraint-violation"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/validation-failed"))
+                .andExpect(jsonPath("$.title").value("Validation Failed"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors.reason").value("size must be between 0 and 500"));
+    }
+
+    @Test
+    void handlesEdgeCasesInConstraintViolationAndMethodNotAllowed() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler(Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC));
+        MockHttpServletRequest request = new MockHttpServletRequest("DELETE", "/api/v1/items");
+
+        ResponseEntity<ProblemDetail> noAllowedMethods = handler.handleMethodNotAllowed(
+                new HttpRequestMethodNotSupportedException("DELETE"),
+                request
+        );
+        assertEquals(405, noAllowedMethods.getStatusCode().value());
+        assertNull(noAllowedMethods.getHeaders().getFirst("Allow"));
+
+        @SuppressWarnings("unchecked")
+        ConstraintViolation<Object> nullFieldsViolation = mock(ConstraintViolation.class);
+        when(nullFieldsViolation.getPropertyPath()).thenReturn(null);
+        when(nullFieldsViolation.getMessage()).thenReturn(null);
+        ProblemDetail pd = handler.handleConstraintViolation(
+                new ConstraintViolationException(Set.of(nullFieldsViolation)),
+                request
+        );
+        assertEquals(400, pd.getStatus());
+        @SuppressWarnings("unchecked")
+        Map<String, String> errors = (Map<String, String>) pd.getProperties().get("errors");
+        assertEquals("Invalid value", errors.get("parameter"));
     }
 
     @Test
@@ -341,6 +441,39 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/api/v1/unexpected-error")
         public void unexpectedError() {
             throw new IllegalStateException("Sensitive internal database stack trace detail");
+        }
+
+        @PostMapping("/api/v1/test/data-integrity")
+        public void dataIntegrity() {
+            throw new DataIntegrityViolationException("Unique constraint violation on raw_table_col");
+        }
+
+        @PostMapping("/api/v1/test/constraint-violation")
+        public void constraintViolation() {
+            @SuppressWarnings("unchecked")
+            ConstraintViolation<Object> violation = mock(ConstraintViolation.class);
+            Path path = mock(Path.class);
+            when(path.toString()).thenReturn("reason");
+            when(violation.getPropertyPath()).thenReturn(path);
+            when(violation.getMessage()).thenReturn("size must be between 0 and 500");
+            Set<ConstraintViolation<?>> set = new LinkedHashSet<>();
+            set.add(violation);
+            throw new ConstraintViolationException(set);
+        }
+
+        @GetMapping("/api/v1/test/bad-credentials")
+        public void badCredentials() {
+            throw new BadCredentialsException("Bad credentials");
+        }
+
+        @GetMapping("/api/v1/test/disabled-account")
+        public void disabledAccount() {
+            throw new DisabledException("Disabled");
+        }
+
+        @GetMapping("/api/v1/test/access-denied")
+        public void accessDenied() {
+            throw new AccessDeniedException("Denied");
         }
     }
 

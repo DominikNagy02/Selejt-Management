@@ -12,3 +12,7 @@ wms:
     strategy: FEFO
   reservation:
     timeout-minutes: 30
+  security:
+    jwt:
+      secret: ${JWT_SECRET:}
+      expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}

@@ -49,6 +49,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -67,6 +68,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = "wms.scheduling.enabled=false")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@WithMockUser(roles = "ADMIN")
 class AuditAndReportIntegrationTest {
 
     @Autowired
@@ -359,15 +361,16 @@ class AuditAndReportIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
-        // Audit events endpoint
+        // Audit events endpoint (case-insensitive entityType filter)
         mockMvc.perform(get("/api/v1/audit-log/events")
-                        .param("entityType", "TASK")
+                        .param("entityType", "task")
                         .param("entityId", openTask.id().toString())
                         .param("performedBy", dispatcherId.toString())
                         .param("from", before.toString())
                         .param("to", after.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].entityType").value("TASK"))
                 .andExpect(jsonPath("$.content[0].action").value("CREATED"))
                 .andExpect(jsonPath("$.content[0].performedByUsername").value("f10_disp"));
 

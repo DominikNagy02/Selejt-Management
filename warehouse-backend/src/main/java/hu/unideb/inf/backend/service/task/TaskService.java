@@ -19,10 +19,12 @@ import hu.unideb.inf.backend.repository.TaskLineRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.backend.service.audit.StockMovementCommand;
+import hu.unideb.inf.backend.service.capacity.CapacityValidator;
 import hu.unideb.inf.backend.service.inventory.InventoryService;
 import hu.unideb.inf.backend.service.masterdata.PageMapper;
 import hu.unideb.inf.backend.service.reservation.ReservationCommand;
 import hu.unideb.inf.backend.service.reservation.StockReservationService;
+import hu.unideb.inf.core.dto.InboundRequest;
 import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ScrapRequest;
@@ -39,17 +41,21 @@ import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
 import hu.unideb.inf.core.exception.ForbiddenOperationException;
+import hu.unideb.inf.core.exception.InvalidTransferException;
 import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ZoneMismatchException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 @Service
@@ -69,6 +75,7 @@ public class TaskService {
     private final StockReservationService stockReservationService;
     private final TaskStateMachine taskStateMachine;
     private final InventoryService inventoryService;
+    private final CapacityValidator capacityValidator;
     private final AuditService auditService;
     private final Clock clock;
 
@@ -84,6 +91,7 @@ public class TaskService {
             StockReservationService stockReservationService,
             TaskStateMachine taskStateMachine,
             InventoryService inventoryService,
+            CapacityValidator capacityValidator,
             AuditService auditService,
             Clock clock
     ) {
@@ -110,6 +118,7 @@ public class TaskService {
         );
         this.taskStateMachine = Objects.requireNonNull(taskStateMachine, "taskStateMachine must not be null");
         this.inventoryService = Objects.requireNonNull(inventoryService, "inventoryService must not be null");
+        this.capacityValidator = Objects.requireNonNull(capacityValidator, "capacityValidator must not be null");
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
@@ -123,28 +132,36 @@ public class TaskService {
     ) {
         if (status == null && taskType == null && deliveryOrderId == null && assignedTo == null
                 && pageable != null && pageable.isPaged()) {
-            return PageMapper.fromPage(taskRepository.findAll(pageable).map(this::toResponse));
+            Page<TaskEntity> page = taskRepository.findAll(pageable);
+            Map<Long, String> usernames = loadTaskUsernames(page.getContent());
+            return PageMapper.fromPage(page.map(task -> toResponse(task, usernames)));
         }
 
-        List<TaskResponse> items = taskRepository.findAll().stream()
+        List<TaskEntity> filtered = taskRepository.findAll().stream()
                 .filter(task -> status == null || task.getStatus() == status)
                 .filter(task -> taskType == null || task.getTaskType() == taskType)
                 .filter(task -> deliveryOrderId == null
                         || (task.getDeliveryOrder() != null
                         && task.getDeliveryOrder().getId().equals(deliveryOrderId)))
                 .filter(task -> assignedTo == null || Objects.equals(task.getAssignedTo(), assignedTo))
-                .map(this::toResponse)
+                .toList();
+        Map<Long, String> usernames = loadTaskUsernames(filtered);
+        List<TaskResponse> items = filtered.stream()
+                .map(task -> toResponse(task, usernames))
                 .toList();
         return PageMapper.paginate(items, pageable);
     }
 
     public PageResponse<TaskResponse> findMyTasks(Long workerId, TaskStatus status, Pageable pageable) {
         Objects.requireNonNull(workerId, "workerId must not be null");
-        List<TaskResponse> items = taskRepository.findByAssignedToOrderByPriorityAscCreatedAtAsc(workerId).stream()
+        List<TaskEntity> filtered = taskRepository.findByAssignedToOrderByPriorityAscCreatedAtAsc(workerId).stream()
                 .filter(task -> status != null
                         ? task.getStatus() == status
                         : (task.getStatus() == TaskStatus.PENDING || task.getStatus() == TaskStatus.IN_PROGRESS))
-                .map(this::toResponse)
+                .toList();
+        Map<Long, String> usernames = loadTaskUsernames(filtered);
+        List<TaskResponse> items = filtered.stream()
+                .map(task -> toResponse(task, usernames))
                 .toList();
         return PageMapper.paginate(items, pageable);
     }
@@ -181,7 +198,7 @@ public class TaskService {
             case PICKING -> createPickingLines(task, product, deliveryOrder, request.quantity(), createdBy);
             case TRANSFER -> createTransferLines(task, product, request, createdBy);
             case PUTAWAY -> createPutawayLines(task, product, request);
-            case SCRAP -> createScrapLines(task, request);
+            case SCRAP -> createScrapLines(task, product, request);
         }
 
         TaskEntity saved = taskRepository.saveAndFlush(task);
@@ -229,7 +246,7 @@ public class TaskService {
                 case PICKING -> completePickingLine(task, line, request.note(), actorId);
                 case TRANSFER -> completeTransferLine(task, line, request.note(), actorId);
                 case SCRAP -> completeScrapLine(task, line, request.note(), actorId);
-                case PUTAWAY -> line.setConfirmedQuantity(line.getQuantity());
+                case PUTAWAY -> completePutawayLine(task, line, actorId);
             }
             taskLineRepository.saveAndFlush(line);
         }
@@ -255,6 +272,14 @@ public class TaskService {
     @Transactional
     public TaskResponse cancel(Long taskId, String reason, Long actorId, Role actorRole) {
         Objects.requireNonNull(actorId, "actorId must not be null");
+        String normalizedReason = reason != null && !reason.isBlank() ? reason.trim() : null;
+        if (normalizedReason != null && normalizedReason.length() > ValidationConstants.REASON_MAX_LENGTH) {
+            throw new IllegalArgumentException(
+                    "A megszakítás indoklása legfeljebb "
+                            + ValidationConstants.REASON_MAX_LENGTH
+                            + " karakter lehet."
+            );
+        }
         TaskEntity task = getTaskOrThrow(taskId);
         if (actorRole == Role.WORKER) {
             if (task.getStatus() != TaskStatus.IN_PROGRESS || !Objects.equals(task.getAssignedTo(), actorId)) {
@@ -262,7 +287,7 @@ public class TaskService {
                         "Raktáros csak saját, folyamatban lévő (IN_PROGRESS) feladatot szakíthat meg."
                 );
             }
-            if (reason == null || reason.isBlank()) {
+            if (normalizedReason == null) {
                 throw new IllegalArgumentException("Raktárosi megszakításhoz indoklás megadása kötelező.");
             }
         }
@@ -273,7 +298,7 @@ public class TaskService {
         }
 
         task.setStatus(TaskStatus.CANCELLED);
-        task.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : null);
+        task.setCancelReason(normalizedReason);
         task.setCancelledAt(Instant.now(clock));
         TaskEntity saved = taskRepository.saveAndFlush(task);
         auditService.recordEvent("TASK", saved.getId(), "CANCELLED", saved.getCancelReason(), actorId);
@@ -299,10 +324,16 @@ public class TaskService {
     }
 
     private void completePickingLine(TaskEntity task, TaskLineEntity line, String note, Long actorId) {
+        int consumedQuantity = 0;
         for (StockReservationEntity reservation : stockReservationRepository.findByTaskLineId(line.getId())) {
             if (reservation.getStatus() == ReservationStatus.ACTIVE) {
                 stockReservationService.consume(reservation.getId());
+                consumedQuantity += reservation.getQuantity();
             }
+        }
+        if (consumedQuantity < line.getQuantity()) {
+            Long itemId = line.getSourceItem() != null ? line.getSourceItem().getId() : line.getId();
+            throw new ReservationConflictException(itemId, line.getQuantity(), consumedQuantity);
         }
         line.setConfirmedQuantity(line.getQuantity());
         DeliveryOrderLineEntity doLine = line.getDeliveryOrderLine();
@@ -331,10 +362,20 @@ public class TaskService {
         List<StockReservationEntity> otherActiveReservations = List.of();
         int reboundQty = 0;
         if (line.getQuantity() == sourceItem.getQuantity() && sourceItem.getReservedQuantity() > 0) {
-            otherActiveReservations = stockReservationRepository.findByInventoryItemIdAndStatus(
+            List<StockReservationEntity> allActive = stockReservationRepository.findByInventoryItemIdAndStatus(
                     sourceItem.getId(),
                     ReservationStatus.ACTIVE
             );
+            boolean allPicking = allActive.stream()
+                    .allMatch(res -> res.getReservationType() == ReservationType.PICKING);
+            if (!allPicking) {
+                throw new ReservationConflictException(
+                        sourceItem.getId(),
+                        line.getQuantity(),
+                        stockReservationService.availableQuantity(sourceItem)
+                );
+            }
+            otherActiveReservations = allActive;
             reboundQty = otherActiveReservations.stream().mapToInt(StockReservationEntity::getQuantity).sum();
             sourceItem.setReservedQuantity(Math.max(0, sourceItem.getReservedQuantity() - reboundQty));
             inventoryItemRepository.saveAndFlush(sourceItem);
@@ -375,6 +416,19 @@ public class TaskService {
         releaseActiveLineReservations(line);
         String reason = note != null && !note.isBlank() ? note.trim() : "Selejtezési feladat lezárva";
         inventoryService.scrap(new ScrapRequest(line.getSourceItem().getId(), line.getQuantity(), reason), actorId, task);
+        line.setConfirmedQuantity(line.getQuantity());
+    }
+
+    private void completePutawayLine(TaskEntity task, TaskLineEntity line, Long actorId) {
+        LotEntity lot = line.getLot();
+        inventoryService.receive(new InboundRequest(
+                lot.getProduct().getId(),
+                line.getTargetShelf().getId(),
+                defaultTier(line.getTargetTierLevel()),
+                lot.getLotNumber(),
+                lot.getExpirationDate(),
+                line.getQuantity()
+        ), actorId, task);
         line.setConfirmedQuantity(line.getQuantity());
     }
 
@@ -424,18 +478,54 @@ public class TaskService {
             int quantity,
             Long createdBy
     ) {
-        DeliveryOrderLineEntity doLine = deliveryOrder.getLines().stream()
+        List<DeliveryOrderLineEntity> matchingLines = deliveryOrder.getLines().stream()
                 .filter(line -> line.getProduct().getId().equals(product.getId()))
-                .findFirst()
-                .orElse(null);
+                .toList();
+        if (matchingLines.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "A megadott termék (" + product.getSku()
+                            + ") nem szerepel a kiszállítási megbízás tételei között."
+            );
+        }
+
+        DeliveryOrderLineEntity doLine = null;
+        int maxRemaining = 0;
+        for (DeliveryOrderLineEntity candidate : matchingLines) {
+            int activeReserved = stockReservationRepository.findByDeliveryOrderLineId(candidate.getId()).stream()
+                    .filter(res -> res.getStatus() == ReservationStatus.ACTIVE)
+                    .mapToInt(StockReservationEntity::getQuantity)
+                    .sum();
+            int remaining = Math.max(0, candidate.getQuantity() - candidate.getPickedQuantity() - activeReserved);
+            maxRemaining = Math.max(maxRemaining, remaining);
+            if (remaining >= quantity) {
+                doLine = candidate;
+                break;
+            }
+        }
+        if (doLine == null) {
+            throw new IllegalArgumentException(
+                    "A kigyűjtendő mennyiség (" + quantity
+                            + ") meghaladja a kiszállítási megbízás még ki nem adott mennyiségét ("
+                            + maxRemaining + ")."
+            );
+        }
 
         if (deliveryOrder.getStatus() == DeliveryOrderStatus.OPEN) {
             deliveryOrder.setStatus(DeliveryOrderStatus.IN_PICKING);
             deliveryOrderRepository.saveAndFlush(deliveryOrder);
         }
 
+        Long requestedLotId = doLine.getRequestedLot() != null ? doLine.getRequestedLot().getId() : null;
         List<StockReservationEntity> reservations = stockReservationService.reserve(
-                ReservationCommand.forPicking(product.getId(), quantity, createdBy, null, null, doLine)
+                ReservationCommand.forPicking(
+                        product.getId(),
+                        quantity,
+                        createdBy,
+                        null,
+                        null,
+                        doLine,
+                        requestedLotId
+                )
         );
 
         int lineNo = 1;
@@ -475,6 +565,8 @@ public class TaskService {
             if (lineReq.inventoryId() != null) {
                 InventoryItemEntity sourceItem = inventoryItemRepository.findById(lineReq.inventoryId())
                         .orElseThrow(() -> ResourceNotFoundException.of("InventoryItem", lineReq.inventoryId()));
+                verifyItemMatchesProduct(sourceItem, product);
+                validateTransferDestination(sourceItem, targetShelf, targetTier, product, lineReq.quantity());
                 TaskLineEntity savedLine = taskLineRepository.saveAndFlush(new TaskLineEntity(
                         task,
                         lineNo++,
@@ -496,6 +588,7 @@ public class TaskService {
                 );
                 for (StockReservationEntity reservation : reservations) {
                     InventoryItemEntity sourceItem = reservation.getInventoryItem();
+                    validateTransferDestination(sourceItem, targetShelf, targetTier, product, reservation.getQuantity());
                     TaskLineEntity savedLine = taskLineRepository.saveAndFlush(new TaskLineEntity(
                             task,
                             lineNo++,
@@ -530,7 +623,13 @@ public class TaskService {
             );
             boolean allPicking = active.stream()
                     .allMatch(res -> res.getReservationType() == ReservationType.PICKING);
-            if (!allPicking) {
+            boolean hasOtherOpenTransfer = taskRepository.findByTaskType(TaskType.TRANSFER).stream()
+                    .filter(t -> t.getStatus() == TaskStatus.PENDING || t.getStatus() == TaskStatus.IN_PROGRESS)
+                    .filter(t -> !Objects.equals(t.getId(), savedLine.getTask().getId()))
+                    .flatMap(t -> t.getLines().stream())
+                    .anyMatch(l -> l.getSourceItem() != null
+                            && sourceItem.getId().equals(l.getSourceItem().getId()));
+            if (!allPicking || hasOtherOpenTransfer) {
                 throw new ReservationConflictException(
                         sourceItem.getId(),
                         requestedQuantity,
@@ -584,7 +683,7 @@ public class TaskService {
         }
     }
 
-    private void createScrapLines(TaskEntity task, TaskCreateRequest request) {
+    private void createScrapLines(TaskEntity task, ProductEntity product, TaskCreateRequest request) {
         List<TaskLineRequest> requestedLines = resolveLineRequests(request);
         int lineNo = 1;
         for (TaskLineRequest lineReq : requestedLines) {
@@ -593,6 +692,7 @@ public class TaskService {
             }
             InventoryItemEntity sourceItem = inventoryItemRepository.findById(lineReq.inventoryId())
                     .orElseThrow(() -> ResourceNotFoundException.of("InventoryItem", lineReq.inventoryId()));
+            verifyItemMatchesProduct(sourceItem, product);
             task.addLine(new TaskLineEntity(
                     task,
                     lineNo++,
@@ -606,6 +706,32 @@ public class TaskService {
                     lineReq.quantity(),
                     0
             ));
+        }
+    }
+
+    private void verifyItemMatchesProduct(InventoryItemEntity sourceItem, ProductEntity product) {
+        if (!sourceItem.getLot().getProduct().getId().equals(product.getId())) {
+            throw new IllegalArgumentException(
+                    "A megadott készlettétel (#" + sourceItem.getId()
+                            + ") nem a kiválasztott termékhez (" + product.getSku() + ") tartozik."
+            );
+        }
+    }
+
+    private void validateTransferDestination(
+            InventoryItemEntity sourceItem,
+            ShelfEntity targetShelf,
+            int targetTier,
+            ProductEntity product,
+            int quantity
+    ) {
+        ShelfEntity sourceShelf = sourceItem.getShelf();
+        boolean sameShelf = sourceShelf.getId().equals(targetShelf.getId());
+        if (sameShelf && sourceItem.getTierLevel() == targetTier) {
+            throw InvalidTransferException.sameLocation(sourceShelf.getCode(), targetTier);
+        }
+        if (!sameShelf) {
+            capacityValidator.validate(targetShelf.toShelfLoad(), product.toItemSize(), quantity);
         }
     }
 
@@ -647,13 +773,25 @@ public class TaskService {
 
     private LotEntity resolveLot(TaskLineRequest lineReq, ProductEntity product) {
         if (lineReq.lotId() != null) {
-            return lotRepository.findById(lineReq.lotId())
+            LotEntity lot = lotRepository.findById(lineReq.lotId())
                     .orElseThrow(() -> ResourceNotFoundException.of("Lot", lineReq.lotId()));
+            if (!lot.getProduct().getId().equals(product.getId())) {
+                throw new IllegalArgumentException(
+                        "A megadott sarzs (" + lot.getLotNumber() + ") nem a kiválasztott termékhez tartozik."
+                );
+            }
+            return lot;
         }
         if (lineReq.inventoryId() != null) {
-            return inventoryItemRepository.findById(lineReq.inventoryId())
+            LotEntity lot = inventoryItemRepository.findById(lineReq.inventoryId())
                     .orElseThrow(() -> ResourceNotFoundException.of("InventoryItem", lineReq.inventoryId()))
                     .getLot();
+            if (!lot.getProduct().getId().equals(product.getId())) {
+                throw new IllegalArgumentException(
+                        "A megadott készlettétel (#" + lineReq.inventoryId() + ") nem a kiválasztott termékhez tartozik."
+                );
+            }
+            return lot;
         }
         return lotRepository.findByProductId(product.getId()).stream()
                 .findFirst()
@@ -671,6 +809,10 @@ public class TaskService {
     }
 
     TaskResponse toResponse(TaskEntity task) {
+        return toResponse(task, loadTaskUsernames(List.of(task)));
+    }
+
+    private TaskResponse toResponse(TaskEntity task, Map<Long, String> usernames) {
         List<TaskLineResponse> lineResponses = task.getLines().stream()
                 .map(this::toLineResponse)
                 .toList();
@@ -700,16 +842,38 @@ public class TaskService {
                 order != null ? order.getId() : null,
                 order != null ? order.getDoNumber() : null,
                 task.getAssignedTo(),
-                null,
+                task.getAssignedTo() != null ? usernames.get(task.getAssignedTo()) : null,
                 task.getCreatedBy(),
-                null,
+                task.getCreatedBy() != null ? usernames.get(task.getCreatedBy()) : null,
                 task.getNote(),
                 lineResponses,
                 task.getCreatedAt(),
                 task.getStartedAt(),
                 task.getCompletedAt(),
-                task.getCompletedAt() != null ? task.getCompletedAt() : task.getCreatedAt()
+                resolveUpdatedAt(task)
         );
+    }
+
+    private Instant resolveUpdatedAt(TaskEntity task) {
+        if (task.getCompletedAt() != null) {
+            return task.getCompletedAt();
+        }
+        if (task.getCancelledAt() != null) {
+            return task.getCancelledAt();
+        }
+        if (task.getStartedAt() != null) {
+            return task.getStartedAt();
+        }
+        return task.getCreatedAt();
+    }
+
+    private Map<Long, String> loadTaskUsernames(List<TaskEntity> tasks) {
+        List<Long> userIds = new ArrayList<>(tasks.size() * 2);
+        for (TaskEntity task : tasks) {
+            userIds.add(task.getCreatedBy());
+            userIds.add(task.getAssignedTo());
+        }
+        return auditService.loadUsernames(userIds);
     }
 
     private TaskLineResponse toLineResponse(TaskLineEntity line) {

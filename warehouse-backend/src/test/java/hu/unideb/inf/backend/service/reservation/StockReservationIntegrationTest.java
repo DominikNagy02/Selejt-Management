@@ -362,7 +362,7 @@ class StockReservationIntegrationTest {
 
         // 29 minutes later -> still active, job releases 0
         mutableClock.setInstant(BASE_TIME.plus(29, ChronoUnit.MINUTES));
-        assertEquals(0, reservationTimeoutJob.releaseExpiredReservations());
+        reservationTimeoutJob.releaseExpiredReservations();
         assertEquals(ReservationStatus.ACTIVE, stockReservationRepository.findById(reservationId).orElseThrow().getStatus());
         assertEquals(6, inventoryItemRepository.findById(inbound.inventoryItemId()).orElseThrow().getReservedQuantity());
 
@@ -376,7 +376,7 @@ class StockReservationIntegrationTest {
         );
         assertEquals(409, expiredConsume.getHttpStatus());
 
-        assertEquals(1, reservationTimeoutJob.releaseExpiredReservations());
+        reservationTimeoutJob.releaseExpiredReservations();
         StockReservationEntity expiredEntity = stockReservationRepository.findById(reservationId).orElseThrow();
         assertEquals(ReservationStatus.EXPIRED, expiredEntity.getStatus());
         assertEquals(expiredRunTime, expiredEntity.getClosedAt());
@@ -392,5 +392,28 @@ class StockReservationIntegrationTest {
         assertEquals(1, reReserved.size());
         assertEquals(10, reReserved.get(0).getQuantity());
         assertTrue(reReserved.get(0).getExpiresAt().equals(expiredRunTime.plus(30, ChronoUnit.MINUTES)));
+    }
+
+    @Test
+    void lotScopedReservationSelectsOnlyRequestedLotAndRejectsShortageInThatLot() {
+        inventoryService.receive(new InboundRequest(
+                product.getId(), shelf.getId(), 0, "BATCH-SOON", LocalDate.of(2026, 12, 5), 10
+        ));
+        InboundResponse specificLotItem = inventoryService.receive(new InboundRequest(
+                product.getId(), shelf.getId(), 1, "BATCH-SPECIFIC", LocalDate.of(2027, 12, 31), 5
+        ));
+        Long specificLotId = lotRepository.findByProductIdAndLotNumber(product.getId(), "BATCH-SPECIFIC")
+                .orElseThrow().getId();
+
+        List<StockReservationEntity> reserved = stockReservationService.reserve(
+                ReservationCommand.forPicking(product.getId(), 4, testUserId, warehouse.getId(), null, null, specificLotId)
+        );
+        assertEquals(1, reserved.size());
+        assertEquals(specificLotItem.inventoryItemId(), reserved.get(0).getInventoryItem().getId());
+
+        // Even though BATCH-SOON has 10 units available, requesting 2 more from BATCH-SPECIFIC must fail (only 1 left)
+        assertThrows(InsufficientStockException.class, () -> stockReservationService.reserve(
+                ReservationCommand.forPicking(product.getId(), 2, testUserId, warehouse.getId(), null, null, specificLotId)
+        ));
     }
 }

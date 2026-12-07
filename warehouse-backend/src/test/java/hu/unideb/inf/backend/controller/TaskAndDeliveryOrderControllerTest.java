@@ -21,6 +21,7 @@ import hu.unideb.inf.core.exception.InvalidTaskStateException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
@@ -42,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = {DeliveryOrderController.class, TaskController.class})
+@AutoConfigureMockMvc(addFilters = false)
 @Import({GlobalExceptionHandler.class, ClockConfig.class})
 class TaskAndDeliveryOrderControllerTest {
 
@@ -308,6 +310,19 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         mockMvc.perform(post("/api/v1/delivery-orders/11/cancel"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
+        String tooLongReason = "x".repeat(501);
+        mockMvc.perform(post("/api/v1/tasks/20/cancel")
+                        .header("X-User-Id", "2")
+                        .param("reason", tooLongReason))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
+        mockMvc.perform(post("/api/v1/delivery-orders/10/cancel")
+                        .header("X-User-Id", "2")
+                        .param("reason", tooLongReason))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
     }

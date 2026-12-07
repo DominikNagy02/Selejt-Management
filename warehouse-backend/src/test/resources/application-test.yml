@@ -15,3 +15,9 @@ spring:
         format_sql: true
   flyway:
     enabled: true
+
+wms:
+  security:
+    jwt:
+      secret: test-jwt-secret-key-for-smart-wms-at-least-32-bytes-long
+      expiration-seconds: 3600

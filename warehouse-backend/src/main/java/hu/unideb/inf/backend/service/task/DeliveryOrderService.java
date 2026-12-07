@@ -25,6 +25,8 @@ import hu.unideb.inf.core.enums.ReservationStatus;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import hu.unideb.inf.shared.schemas.ValidationConstants;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +35,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 
 @Service
@@ -86,7 +89,9 @@ public class DeliveryOrderService {
     ) {
         String search = customerName == null ? null : customerName.trim();
         if (status == null && (search == null || search.isEmpty()) && pageable != null && pageable.isPaged()) {
-            return PageMapper.fromPage(deliveryOrderRepository.findAll(pageable).map(this::toResponse));
+            Page<DeliveryOrderEntity> page = deliveryOrderRepository.findAll(pageable);
+            Map<Long, String> usernames = loadOrderUsernames(page.getContent());
+            return PageMapper.fromPage(page.map(order -> toResponse(order, usernames)));
         }
 
         List<DeliveryOrderEntity> candidates = status != null
@@ -94,10 +99,13 @@ public class DeliveryOrderService {
                 : deliveryOrderRepository.findByCustomerNameContainingIgnoreCase(search);
 
         String lowered = search == null ? null : search.toLowerCase(Locale.ROOT);
-        List<DeliveryOrderResponse> items = candidates.stream()
+        List<DeliveryOrderEntity> filtered = candidates.stream()
                 .filter(order -> lowered == null || lowered.isEmpty()
                         || order.getCustomerName().toLowerCase(Locale.ROOT).contains(lowered))
-                .map(this::toResponse)
+                .toList();
+        Map<Long, String> usernames = loadOrderUsernames(filtered);
+        List<DeliveryOrderResponse> items = filtered.stream()
+                .map(order -> toResponse(order, usernames))
                 .toList();
         return PageMapper.paginate(items, pageable);
     }
@@ -135,6 +143,12 @@ public class DeliveryOrderService {
             if (item.requestedLotId() != null) {
                 requestedLot = lotRepository.findById(item.requestedLotId())
                         .orElseThrow(() -> ResourceNotFoundException.of("Lot", item.requestedLotId()));
+                if (!requestedLot.getProduct().getId().equals(product.getId())) {
+                    throw new IllegalArgumentException(
+                            "A kért sarzs (" + requestedLot.getLotNumber()
+                                    + ") nem a megadott termékhez (" + product.getSku() + ") tartozik."
+                    );
+                }
             }
 
             order.addLine(new DeliveryOrderLineEntity(
@@ -159,8 +173,11 @@ public class DeliveryOrderService {
 
     @Transactional
     public DeliveryOrderResponse cancel(Long id, String reason, Long performedBy) {
+        String normalizedReason = normalizeCancelReason(reason);
         DeliveryOrderEntity order = getOrderOrThrow(id);
-        if (order.getStatus() == DeliveryOrderStatus.SHIPPED || order.getStatus() == DeliveryOrderStatus.CANCELLED) {
+        if (order.getStatus() == DeliveryOrderStatus.PICKED
+                || order.getStatus() == DeliveryOrderStatus.SHIPPED
+                || order.getStatus() == DeliveryOrderStatus.CANCELLED) {
             throw new IllegalArgumentException(
                     "A(z) " + order.getStatus() + " státuszú kiszállítási megbízás nem vonható vissza."
             );
@@ -175,6 +192,7 @@ public class DeliveryOrderService {
             }
         }
 
+        String taskCancelReason = normalizedReason != null ? normalizedReason : "Delivery order cancelled";
         for (TaskEntity task : taskRepository.findByDeliveryOrderId(order.getId())) {
             if (task.getStatus() == TaskStatus.PENDING || task.getStatus() == TaskStatus.IN_PROGRESS) {
                 for (TaskLineEntity taskLine : task.getLines()) {
@@ -185,16 +203,35 @@ public class DeliveryOrderService {
                     }
                 }
                 task.setStatus(TaskStatus.CANCELLED);
-                task.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : "Delivery order cancelled");
+                task.setCancelReason(taskCancelReason);
                 task.setCancelledAt(now);
                 taskRepository.saveAndFlush(task);
+                auditService.recordEvent("TASK", task.getId(), "CANCELLED", taskCancelReason, performedBy);
             }
         }
 
         order.setStatus(DeliveryOrderStatus.CANCELLED);
         DeliveryOrderEntity saved = deliveryOrderRepository.saveAndFlush(order);
-        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CANCELLED", reason, performedBy);
+        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CANCELLED", normalizedReason, performedBy);
         return toResponse(saved);
+    }
+
+    private String normalizeCancelReason(String reason) {
+        if (reason == null) {
+            return null;
+        }
+        String trimmed = reason.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > ValidationConstants.REASON_MAX_LENGTH) {
+            throw new IllegalArgumentException(
+                    "A megszakítás indoklása legfeljebb "
+                            + ValidationConstants.REASON_MAX_LENGTH
+                            + " karakter lehet."
+            );
+        }
+        return trimmed;
     }
 
     public DeliveryOrderEntity getOrderOrThrow(Long id) {
@@ -204,6 +241,10 @@ public class DeliveryOrderService {
     }
 
     DeliveryOrderResponse toResponse(DeliveryOrderEntity entity) {
+        return toResponse(entity, loadOrderUsernames(List.of(entity)));
+    }
+
+    private DeliveryOrderResponse toResponse(DeliveryOrderEntity entity, Map<Long, String> usernames) {
         List<DeliveryOrderItemResponse> items = entity.getLines().stream()
                 .map(this::toItemResponse)
                 .toList();
@@ -214,11 +255,15 @@ public class DeliveryOrderService {
                 entity.getStatus(),
                 entity.getDueDate(),
                 entity.getCreatedBy(),
-                null,
+                entity.getCreatedBy() != null ? usernames.get(entity.getCreatedBy()) : null,
                 items,
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()
         );
+    }
+
+    private Map<Long, String> loadOrderUsernames(List<DeliveryOrderEntity> orders) {
+        return auditService.loadUsernames(orders.stream().map(DeliveryOrderEntity::getCreatedBy).toList());
     }
 
     private DeliveryOrderItemResponse toItemResponse(DeliveryOrderLineEntity line) {
