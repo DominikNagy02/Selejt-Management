@@ -15,16 +15,16 @@ A **Smart Raktárkezelő Rendszer (Smart WMS)** egy vállalati szintű, elosztot
 
 - **🏢 Dinamikus Raktárhierarchia**: Raktárak, zónák (`NORMAL`, `CHILLED`, `HAZARDOUS`) és polcok (`RACK`, `GROUND`, több szint/`tierLevel`) teljes körű CRUD és inaktiválási kezelése valós idejű súly- és térfogatkorlátokkal.
 - **📥 Áruátvétel és Bevételezés**: Bevételezés sarzsszám (*batch/lot*) és lejárati idő követéssel, `BigDecimal` pontosságú kapacitásvalidációval, `(polc, sarzs, szint)` összevonással és best-fit polcajánlással.
-- **🔄 Raktári Mozgások és Selejtezés**:
+- **🔄 Raktári Mozgások, Feladatok és Selejtezés**:
   - Raktáron belüli áthelyezés (`receivedAt` megőrzésével, azonos polcon belüli szintcserével és kétirányú polcterhelés-frissítéssel).
   - Selejtezés kötelező indoklással és a lefoglalt készlet védelmével.
-  - Konfigurálható **FIFO / FEFO** allokációs stratégiák, feladat-állapotgép és kétfázisú készletfoglalás (*soft-reservation*).
+  - Konfigurálható **FIFO / FEFO** allokációs stratégiák, kiszállítási megbízások (DO), feladat-állapotgép (`PENDING → IN_PROGRESS → COMPLETED / CANCELLED`) és automatikus lejáratú kétfázisú készletfoglalás (*soft-reservation*, `@Scheduled` timeout).
 - **🖥️ Kettős Kliens Megközelítés**:
   - **Webes Adminisztrációs Portál**: Vezetők és adminisztrátorok számára dashboard, törzsadat-kezelés és riportok (Spring Boot + Thymeleaf + Bootstrap 5).
-  - **Raktáros Asztali Terminál**: Fizikai munkát végzőknek optimalizált, gyorsbillentyű- és vonalkód-központú asztali alkalmazás (JavaFX).
+  - **Raktáros Asztali Terminál**: Fizikai munkát végzőknek optimalizált, gyorsbillentyű- (`F1–F12`, `ENTER`, `ESCAPE`) és vonalkód-központú asztali alkalmazás (JavaFX).
 - **🛡️ Biztonság, Hibakezelés és Audit**:
-  - Egységes **RFC 7807 `ProblemDetail`** hibaválaszok (`GlobalExceptionHandler`), optimista zárolás (`@Version`) és Flyway adatbázis-migrációk (`V1–V5`).
-  - Tervezett Spring Security 6 + JWT / RBAC (`ADMIN`, `DISPATCHER`, `WORKER`) és teljes körű készletmozgási audit naplózás (`stock_movements`, `audit_events`).
+  - Egységes **RFC 7807 `ProblemDetail`** hibaválaszok (`GlobalExceptionHandler`), optimista zárolás (`@Version`) és Flyway adatbázis-migrációk (`V1–V5` + `dev` seed `V6`).
+  - Teljes körű készletmozgási és adminisztrációs audit naplózás (`stock_movements`, `audit_events`) + aggregált riportok; BCrypt felhasználói réteg (`UserEntity`, `CustomUserDetailsService`), előkészítve a Spring Security 6 + JWT / RBAC (`ADMIN`, `DISPATCHER`, `WORKER`) réteghez.
 
 ---
 
@@ -47,7 +47,7 @@ graph TD
     end
 
     subgraph Perzisztencia ["🗄️ Adatbázis"]
-        DB[("MySQL 8+ (dev) / H2 MySQL-mód (test) · Flyway V1–V5")]
+        DB[("MySQL 8+ (dev) / H2 MySQL-mód (test) · Flyway V1–V5 + dev seed V6")]
     end
 
     subgraph Központi ["📁 Központi Shared & Core"]
@@ -69,7 +69,7 @@ graph TD
 ### Modulok felépítése:
 * **`shared/`**: Keretrendszer-független központi modul (közös validációs konstansok és sémák).
 * **`warehouse-core`**: Keretrendszer-független Java közös modul (DTO-k, enumok és üzleti kivételek, 100% JaCoCo lefedettséggel).
-* **`warehouse-backend`**: Központi Spring Boot 3 backend (REST API, üzleti logika, Flyway `V1–V5` migrációk, JPA entitások/repository-k, Thymeleaf admin felület).
+* **`warehouse-backend`**: Központi Spring Boot 3 backend (REST API, üzleti logika, Flyway `V1–V5` migrációk + `dev` seed `V6`, JPA entitások/repository-k, audit & riportok, Thymeleaf admin felület).
 * **`warehouse-javafx`**: Önálló JavaFX asztali terminál alkalmazás a raktári dolgozók számára.
 
 ---
@@ -81,7 +81,7 @@ graph TD
 | **Nyelv** | Java 17 LTS | Modern nyelvi elemek (`record`, pattern matching, switch expressions) |
 | **Backend** | Spring Boot 3.2.5 | Spring Web MVC, Spring Data JPA, Validation, Transaction Management |
 | **Adatbázis** | MySQL 8+ & H2 | `dev` profilban MySQL 8+, `test` profilban in-memory H2 (MySQL mód), Hibernate `ddl-auto: validate` |
-| **Migráció** | Flyway | Verziózott SQL séma (`V1–V5`: 13 tábla, FK/CHECK megszorítások, indexek) |
+| **Migráció** | Flyway | Verziózott SQL séma (`V1–V5`: 13 tábla, FK/CHECK megszorítások, indexek; `db/seed/V6` csak `dev` profilban) |
 | **Web UI** | Thymeleaf 3 & Bootstrap 5 | Reszponzív szerveroldali adminisztrációs felület (`/admin`) |
 | **Desktop UI** | OpenJFX (JavaFX) 17+ | Asztali terminál FXML felületekkel |
 | **Build & QA** | Apache Maven 3.9+ & JaCoCo | Multi-module wrapper (`mvnw`), kötelező ≥ 80% utasítás- és elágazás-lefedettség |
@@ -99,9 +99,17 @@ graph TD
 | **Polcok** | `GET/POST /api/v1/shelves`, `GET/PUT /api/v1/shelves/{id}`, `GET /api/v1/shelves/code/{code}`, `PATCH /api/v1/shelves/{id}/deactivate` |
 | **Termékek** | `GET/POST /api/v1/products`, `GET/PUT /api/v1/products/{id}`, `GET /api/v1/products/sku/{sku}`, `GET /api/v1/products/barcode/{barcode}`, `PATCH /api/v1/products/{id}/deactivate` |
 | **Készletkezelés** | `GET /api/v1/inventory`, `POST /api/v1/inventory/inbound`, `GET /api/v1/inventory/suggest-shelf`, `POST /api/v1/inventory/transfer`, `POST /api/v1/inventory/scrap` |
+| **Kiszállítási megbízások (DO)** | `GET/POST /api/v1/delivery-orders`, `GET /api/v1/delivery-orders/{id}`, `POST /api/v1/delivery-orders/{id}/cancel` |
+| **Feladatkezelés** | `GET/POST /api/v1/tasks`, `GET /api/v1/tasks/my-tasks`, `GET /api/v1/tasks/{id}`, `POST /api/v1/tasks/{id}/{accept,complete,cancel}` |
+| **Audit & Riportok** | `GET /api/v1/audit-log`, `GET /api/v1/audit-log/events`, `GET /api/v1/reports/inventory-summary`, `GET /api/v1/reports/movement-history` |
 
 ### Web Admin Portál
 - `GET /admin`, `GET /admin/dashboard` – Vezetői dashboard (kihasználtság, zónaterhelés, kritikus készlet riasztások).
+- `GET/POST /admin/products` – Terméktörzs katalógus, keresés, zónaszűrés, létrehozás/szerkesztés.
+- `GET/POST /admin/warehouses` – Raktár–zóna–polc hierarchia, telítettségi sávok, űrlapok, aktiválás/inaktiválás.
+- `GET/POST /admin/inventory`, `/admin/inventory/new`, `/admin/scrap` – Leltár, bevételezés polcajánlással, selejtezés.
+- `GET /admin/audit`, `GET/POST /admin/users`, `GET /admin/reports/{inventory-pdf,print-sheet}` – Audit napló, felhasználók, PDF & nyomtatható leltárív.
+- `GET /admin/products`, `/admin/products/new`, `/admin/products/{id}/edit` – Terméktörzs katalógus, szűrés (`ZoneType`) és létrehozás/szerkesztés.
 
 ---
 
@@ -134,9 +142,14 @@ Csak a backend és függőségei:
 ```
 *Lefedettségi riportok: `warehouse-core/target/site/jacoco/index.html` és `warehouse-backend/target/site/jacoco/index.html`.*
 
-### 3. Backend és Web Portál indítása (`dev` profil – MySQL)
+### 3. Backend és Web Portál indítása
+**MySQL-lel (`dev` profil – automatikus `V1–V6` demó seed):**
 ```bash
-./mvnw -pl warehouse-backend spring-boot:run
+v
+```
+**MySQL nélkül, in-memory H2-vel (`test` profil):**
+```bash
+.\mvnw.cmd -pl warehouse-backend spring-boot:run "-Dspring-boot.run.useTestClasspath=true" "-Dspring-boot.run.profiles=test"
 ```
 *A webes adminisztrációs felület elérhető: `http://localhost:8080/admin`*
 
@@ -156,29 +169,29 @@ Csak a backend és függőségei:
 
 ---
 
-## 🗺️ Útiterv (Roadmap)
+## 🗺️ Útiterv (Roadmap) *(Frissítve: 2026-12-06)*
 
 | Funkció | Állapot (Backend) | Állapot (Frontend) | Prioritás |
 | :--- | :--- | :--- | :--- |
 | **Rendszertervezés & Specifikáció** | ☑️ Kész | ☑️ Kész | Magas |
 | **Multi-module Maven Architektúra** | ☑️ Kész (`shared`, `core`, `backend`, `javafx`) | ☑️ Kész | Magas |
-| **Egységes hibakezelés (RFC 7807 ProblemDetail)** | ☑️ Kész (400/404/409/500 + paramétervalidáció) | — | Magas |
-| **Adatbázis Séma & Migrációk (Flyway)** | ☑️ Kész (`V1–V5`, 13 tábla, JPA entitások + repository-k) | — | Magas |
-| **Felhasználókezelés & Hitelesítés (JWT / RBAC)** | 📅 Tervezve | 📅 Tervezve | Magas |
-| **Törzsadat-kezelés (Raktárak, Zónák, Polcok)** | ☑️ Kész (CRUD, inaktiválás, lapozás, kódkeresés) | 🚧 Admin layout & dashboard alap kész (Web) | Magas |
-| **Terméktörzs & Vonalkódkezelés** | ☑️ Kész (CRUD, SKU/vonalkód/név keresés, lapozás) | 📅 Tervezve (Web & Asztali) | Magas |
-| **Polckapacitás Ellenőrzés (Súly / Térfogat)** | ☑️ Kész (`BigDecimal`, kettős korlát, rollback) | 📅 Tervezve | Magas |
-| **Áruátvétel & Bevételezés (Inbound)** | ☑️ Kész (`POST /inbound`, `GET /inventory`, sarzs merge) | 📅 Tervezve (JavaFX) | Magas |
-| **Intelligens Polchely Ajánlás** | ☑️ Kész (best-fit + `GET /suggest-shelf`) | 📅 Tervezve (JavaFX) | Közepes |
-| **Készletmozgatás & Áthelyezés (Transfer)** | ☑️ Kész (`POST /transfer`, `receivedAt` megőrzés, szintcsere) | 📅 Tervezve (JavaFX) | Magas |
-| **Komissiózás (FIFO / FEFO Kigyűjtés)** | 🚧 Stratégiák + `tierLevel` + foglalás-bekötés kész, DO/Task API hátra | 📅 Tervezve (JavaFX) | Magas |
-| **Feladat Életciklus Állapotgép** | 🚧 Állapotgép kész, feladatkezelési API hátra | 📅 Tervezve (JavaFX) | Magas |
-| **Kétfázisú Készletfoglalás (Soft-Reservation)** | 🚧 `availableQuantity` + FIFO/FEFO `reserve` kész (`release`/`consume`/timeout hátra) | 📅 Tervezve | Magas |
-| **Selejtezési Folyamat (Scrap Management)** | ☑️ Kész (`POST /scrap`, foglalt tiltása, kötelező indok) | 📅 Tervezve (Web) | Közepes |
-| **Audit Naplózás & Mozgástörténet** | 📅 Tervezve (DB séma és entitások kész) | 📅 Tervezve (Web) | Közepes |
-| **Leltározás & PDF Riport Export** | 📅 Tervezve | 📅 Tervezve (Web) | Alacsony |
-| **Vonalkód-olvasó & Gyorsbillentyűk** | — | 📅 Tervezve (JavaFX) | Alacsony |
-| **Automatizált Tesztelés (JaCoCo ≥ 80%)** | ☑️ Aktív – **146 teszt** (Core 100% / 100%, Backend 94,9% / 86,5%) | 🚧 Web dashboard MockMvc tesztek | Magas |
+| **Egységes hibakezelés (RFC 7807 ProblemDetail)** | ☑️ Kész (400/403/404/405/409/500 + paramétervalidáció + optimistic lock) | ☑️ Kész (JavaFX `ProblemDetailParser`, PR #19) | Magas |
+| **Adatbázis Séma & Migrációk (Flyway)** | ☑️ Kész (`V1–V5` + `dev` seed `V6`, 13 tábla, JPA entitások + repository-k) | — | Magas |
+| **Felhasználókezelés & Hitelesítés (JWT / RBAC)** | 🚧 `UserEntity`, `BCrypt`, `CustomUserDetailsService` kész (PR #15); JWT/Security (`C6–C7`) és RBAC (`F11`) hátra | ☑️ JavaFX terminál login + `TerminalSession` + demó/élő mód kész (PR #19, #21) | Magas |
+| **Törzsadat-kezelés (Raktárak, Zónák, Polcok)** | ☑️ Kész (CRUD, inaktiválás, lapozás, kódkeresés, audit) | 🚧 Admin layout & dashboard kész (Web PR #11) | Magas |
+| **Terméktörzs & Vonalkódkezelés** | ☑️ Kész (CRUD, SKU/vonalkód/név keresés, lapozás, audit) | ☑️ Web terméktörzs CRUD kész (PR #16) + JavaFX vonalkód keresés | Magas |
+| **Polckapacitás Ellenőrzés (Súly / Térfogat)** | ☑️ Kész (`BigDecimal`, kettős korlát, rollback) | ☑️ JavaFX FX4 409 kapacitáshiba-kijelzés kész (PR #22) | Magas |
+| **Áruátvétel & Bevételezés (Inbound)** | ☑️ Kész (`POST /inbound`, `GET /inventory`, sarzs merge, audit) | ☑️ JavaFX FX4 bevételezési képernyő kész (PR #22); Web (`WF3`) hátra | Magas |
+| **Intelligens Polchely Ajánlás** | ☑️ Kész (best-fit + `GET /suggest-shelf`) | ☑️ JavaFX FX4 polcajánlási lista kész (PR #22); Web (`WF3`) hátra | Közepes |
+| **Készletmozgatás & Áthelyezés (Transfer)** | ☑️ Kész (`POST /transfer`, `receivedAt` megőrzés, szintcsere, audit) | 📅 Tervezve (JavaFX UI hátra, REST kliens kész PR #19) | Magas |
+| **Komissiózás (FIFO / FEFO Kigyűjtés)** | ☑️ Kész (FIFO/FEFO + `tierLevel` + DO & Task API, PR #20) | ☑️ JavaFX FX5 feladat-végrehajtási képernyő kész (PR #23) | Magas |
+| **Feladat Életciklus Állapotgép** | ☑️ Kész (`TaskStateMachine`, `/tasks`, `/my-tasks`, `/accept`, `/complete`, `/cancel`, PR #20) | ☑️ JavaFX FX5 polckód-ellenőrzés & feladat-lezárás kész (PR #23) | Magas |
+| **Kétfázisú Készletfoglalás (Soft-Reservation)** | ☑️ Kész (`reserve`/`release`/`consume`, `@Version`, `@Scheduled` timeout, teljes áthelyezés átkötés, PR #20) | 📅 Tervezve | Magas |
+| **Selejtezési Folyamat (Scrap Management)** | ☑️ Kész (`POST /scrap`, foglalt tiltása, kötelező indok, audit) | 📅 Tervezve (Web) | Közepes |
+| **Audit Naplózás & Mozgástörténet** | ☑️ Kész (`AuditService`, `stock_movements` + `audit_events`, `/api/v1/audit-log`, PR #20) | 📅 Tervezve (Web) | Közepes |
+| **Leltározás & PDF Riport Export** | 🚧 `/api/v1/reports/{inventory-summary,movement-history}` kész (PR #20); PDF export hátra | 📅 Tervezve (Web) | Alacsony |
+| **Vonalkód-olvasó & Gyorsbillentyűk** | — | ☑️ Kész (JavaFX FX0–FX3: `BarcodeScannerBuffer`, `ShortcutRouter`, `ShelfScanVerifier`, ipari CSS & főkeret, PR #14, #19, #21) | Alacsony |
+| **Automatizált Tesztelés (JaCoCo ≥ 80%)** | ☑️ Aktív – **183 teszt** (Core + Backend, JaCoCo ≥ 80%) | ☑️ JavaFX FX0–FX3 + Web dashboard/termék MockMvc tesztek (JaCoCo ≥ 80%) | Magas |
 | **Külső ERP / Csomagküldő Integráció** | ❔ Ötlet | ❔ Ötlet | Alacsony |
 
 ---
