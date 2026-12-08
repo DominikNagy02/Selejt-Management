@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,6 +37,7 @@ public class ZoneController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public PageResponse<ZoneResponse> findAll(
             @RequestParam(name = "warehouseId", required = false) Long warehouseId,
             @RequestParam(name = "zoneType", required = false) ZoneType zoneType,
@@ -46,17 +48,20 @@ public class ZoneController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ZoneResponse findById(@PathVariable("id") Long id) {
         return zoneService.findById(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
     public ZoneResponse create(@Valid @RequestBody ZoneRequest request) {
         return zoneService.create(request);
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ZoneResponse update(
             @PathVariable("id") Long id,
             @Valid @RequestBody ZoneRequest request
@@ -65,6 +70,7 @@ public class ZoneController {
     }
 
     @PatchMapping("/{id}/deactivate")
+    @PreAuthorize("hasRole('ADMIN')")
     public ZoneResponse deactivate(@PathVariable("id") Long id) {
         return zoneService.deactivate(id);
     }

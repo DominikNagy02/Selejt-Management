@@ -7,6 +7,7 @@ import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.StockReservationEntity;
 import hu.unideb.inf.backend.model.entity.TaskEntity;
 import hu.unideb.inf.backend.model.entity.TaskLineEntity;
+import hu.unideb.inf.backend.repository.DeliveryOrderLineRepository;
 import hu.unideb.inf.backend.repository.DeliveryOrderRepository;
 import hu.unideb.inf.backend.repository.LotRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
@@ -26,13 +27,17 @@ import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -45,6 +50,7 @@ public class DeliveryOrderService {
     private static final String RESOURCE_TYPE = "DeliveryOrder";
 
     private final DeliveryOrderRepository deliveryOrderRepository;
+    private final DeliveryOrderLineRepository deliveryOrderLineRepository;
     private final ProductRepository productRepository;
     private final LotRepository lotRepository;
     private final TaskRepository taskRepository;
@@ -55,6 +61,7 @@ public class DeliveryOrderService {
 
     public DeliveryOrderService(
             DeliveryOrderRepository deliveryOrderRepository,
+            DeliveryOrderLineRepository deliveryOrderLineRepository,
             ProductRepository productRepository,
             LotRepository lotRepository,
             TaskRepository taskRepository,
@@ -66,6 +73,10 @@ public class DeliveryOrderService {
         this.deliveryOrderRepository = Objects.requireNonNull(
                 deliveryOrderRepository,
                 "deliveryOrderRepository must not be null"
+        );
+        this.deliveryOrderLineRepository = Objects.requireNonNull(
+                deliveryOrderLineRepository,
+                "deliveryOrderLineRepository must not be null"
         );
         this.productRepository = Objects.requireNonNull(productRepository, "productRepository must not be null");
         this.lotRepository = Objects.requireNonNull(lotRepository, "lotRepository must not be null");
@@ -88,24 +99,27 @@ public class DeliveryOrderService {
             Pageable pageable
     ) {
         String search = customerName == null ? null : customerName.trim();
-        if (status == null && (search == null || search.isEmpty()) && pageable != null && pageable.isPaged()) {
-            Page<DeliveryOrderEntity> page = deliveryOrderRepository.findAll(pageable);
+        Specification<DeliveryOrderEntity> spec = buildSpecification(status, search);
+        if (pageable != null && pageable.isPaged()) {
+            Page<DeliveryOrderEntity> page = deliveryOrderRepository.findAll(spec, pageable);
+            Map<Long, List<DeliveryOrderLineEntity>> linesByOrderId = loadLinesByOrderId(page.getContent());
             Map<Long, String> usernames = loadOrderUsernames(page.getContent());
-            return PageMapper.fromPage(page.map(order -> toResponse(order, usernames)));
+            return PageMapper.fromPage(page.map(order -> toResponse(
+                    order,
+                    linesByOrderId.getOrDefault(order.getId(), List.of()),
+                    usernames
+            )));
         }
 
-        List<DeliveryOrderEntity> candidates = status != null
-                ? deliveryOrderRepository.findByStatus(status)
-                : deliveryOrderRepository.findByCustomerNameContainingIgnoreCase(search);
-
-        String lowered = search == null ? null : search.toLowerCase(Locale.ROOT);
-        List<DeliveryOrderEntity> filtered = candidates.stream()
-                .filter(order -> lowered == null || lowered.isEmpty()
-                        || order.getCustomerName().toLowerCase(Locale.ROOT).contains(lowered))
-                .toList();
-        Map<Long, String> usernames = loadOrderUsernames(filtered);
-        List<DeliveryOrderResponse> items = filtered.stream()
-                .map(order -> toResponse(order, usernames))
+        List<DeliveryOrderEntity> orders = deliveryOrderRepository.findAll(spec);
+        Map<Long, List<DeliveryOrderLineEntity>> linesByOrderId = loadLinesByOrderId(orders);
+        Map<Long, String> usernames = loadOrderUsernames(orders);
+        List<DeliveryOrderResponse> items = orders.stream()
+                .map(order -> toResponse(
+                        order,
+                        linesByOrderId.getOrDefault(order.getId(), List.of()),
+                        usernames
+                ))
                 .toList();
         return PageMapper.paginate(items, pageable);
     }
@@ -236,16 +250,20 @@ public class DeliveryOrderService {
 
     public DeliveryOrderEntity getOrderOrThrow(Long id) {
         Objects.requireNonNull(id, "id must not be null");
-        return deliveryOrderRepository.findById(id)
+        return deliveryOrderRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> ResourceNotFoundException.of(RESOURCE_TYPE, id));
     }
 
     DeliveryOrderResponse toResponse(DeliveryOrderEntity entity) {
-        return toResponse(entity, loadOrderUsernames(List.of(entity)));
+        return toResponse(entity, entity.getLines(), loadOrderUsernames(List.of(entity)));
     }
 
-    private DeliveryOrderResponse toResponse(DeliveryOrderEntity entity, Map<Long, String> usernames) {
-        List<DeliveryOrderItemResponse> items = entity.getLines().stream()
+    private DeliveryOrderResponse toResponse(
+            DeliveryOrderEntity entity,
+            List<DeliveryOrderLineEntity> lines,
+            Map<Long, String> usernames
+    ) {
+        List<DeliveryOrderItemResponse> items = lines.stream()
                 .map(this::toItemResponse)
                 .toList();
         return new DeliveryOrderResponse(
@@ -260,6 +278,35 @@ public class DeliveryOrderService {
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()
         );
+    }
+
+    private Specification<DeliveryOrderEntity> buildSpecification(DeliveryOrderStatus status, String search) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (search != null && !search.isEmpty()) {
+                predicates.add(cb.like(
+                        cb.lower(root.get("customerName")),
+                        "%" + search.toLowerCase(Locale.ROOT) + "%"
+                ));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private Map<Long, List<DeliveryOrderLineEntity>> loadLinesByOrderId(List<DeliveryOrderEntity> orders) {
+        if (orders.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> orderIds = orders.stream().map(DeliveryOrderEntity::getId).toList();
+        Map<Long, List<DeliveryOrderLineEntity>> grouped = new HashMap<>();
+        for (DeliveryOrderLineEntity line : deliveryOrderLineRepository
+                .findByDeliveryOrderIdInOrderByDeliveryOrderIdAscLineNoAsc(orderIds)) {
+            grouped.computeIfAbsent(line.getDeliveryOrder().getId(), key -> new ArrayList<>()).add(line);
+        }
+        return grouped;
     }
 
     private Map<Long, String> loadOrderUsernames(List<DeliveryOrderEntity> orders) {

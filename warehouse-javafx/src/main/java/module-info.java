@@ -13,5 +13,7 @@ module hu.unideb.inf.javafx {
 
     exports hu.unideb.inf.javafx;
     exports hu.unideb.inf.javafx.controller;
+    exports hu.unideb.inf.javafx.input;
     exports hu.unideb.inf.javafx.model;
+    exports hu.unideb.inf.javafx.service;
 }

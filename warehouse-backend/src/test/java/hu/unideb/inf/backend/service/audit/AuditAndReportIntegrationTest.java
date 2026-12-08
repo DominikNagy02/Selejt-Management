@@ -267,10 +267,13 @@ class AuditAndReportIntegrationTest {
         assertTrue(auditEventRepository.findByEntityTypeAndEntityId("TASK", picking.id()).size() == 3);
         assertTrue(auditEventRepository.findByEntityTypeAndEntityId("DELIVERY_ORDER", cancelledOrder.id()).size() == 2);
 
-        // Guard: non-positive movement quantity rejected
+        // Guard: non-positive movement quantity and null performedBy rejected
         var lot = lotRepository.findByProductId(prod.id()).get(0);
         assertThrows(IllegalArgumentException.class, () -> auditService.recordMovement(
                 new StockMovementCommand(MovementType.ADJUSTMENT, lot, null, null, null, null, null, 0, "Zero", null, null, workerId)
+        ));
+        assertThrows(NullPointerException.class, () -> auditService.recordMovement(
+                new StockMovementCommand(MovementType.ADJUSTMENT, lot, null, null, null, null, null, 1, "No actor", null, null, null)
         ));
     }
 
@@ -419,5 +422,14 @@ class AuditAndReportIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalMovements").value(1))
                 .andExpect(jsonPath("$.totalQuantity").value(10));
+
+        // Unpaged audit events & movements + taskId filter coverage
+        assertEquals(1, auditService.findEvents("TASK", openTask.id(), dispatcherId, before, after,
+                org.springframework.data.domain.Pageable.unpaged()).content().size());
+        assertEquals(4, auditService.findMovements(null, null, null, null, null, null, before, after,
+                org.springframework.data.domain.Pageable.unpaged()).content().size());
+        assertEquals(0, auditService.findMovements(null, null, null, null, openTask.id(), null, null, null,
+                org.springframework.data.domain.PageRequest.of(0, 10, org.springframework.data.domain.Sort.by("id")))
+                .totalElements());
     }
 }

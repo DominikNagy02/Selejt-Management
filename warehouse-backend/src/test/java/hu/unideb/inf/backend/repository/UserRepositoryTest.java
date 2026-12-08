@@ -101,7 +101,9 @@ class UserRepositoryTest {
         assertEquals(now, u1.getUpdatedAt());
 
         UserEntity u2 = new UserEntity("tester", "$2a$10$other", "Más", Role.ADMIN, false);
+        u2.setId(1L);
         UserEntity u3 = new UserEntity("other_user", "$2a$10$other", "Más", Role.ADMIN, false);
+        u3.setId(2L);
 
         assertEquals(u1, u1);
         assertEquals(u1, u2);
@@ -126,25 +128,87 @@ class UserRepositoryTest {
                 .load();
 
         var result = flyway.migrate();
-        assertEquals(6, result.migrationsExecuted);
+        assertEquals(7, result.migrationsExecuted);
 
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(10);
         try (Connection conn = DriverManager.getConnection(url, "sa", "");
-             Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("SELECT username, password_hash FROM users")) {
-            int count = 0;
-            while (rs.next()) {
-                count++;
-                String username = rs.getString("username");
-                String hash = rs.getString("password_hash");
-                switch (username) {
-                    case "admin" -> assertTrue(encoder.matches("Admin123!", hash));
-                    case "dispatcher" -> assertTrue(encoder.matches("Dispatcher123!", hash));
-                    case "worker" -> assertTrue(encoder.matches("Worker123!", hash));
-                    default -> throw new AssertionError("Unexpected seeded user: " + username);
+             Statement st = conn.createStatement()) {
+            try (ResultSet rs = st.executeQuery("SELECT username, password_hash, active FROM users")) {
+                int count = 0;
+                int inactiveCount = 0;
+                while (rs.next()) {
+                    count++;
+                    String username = rs.getString("username");
+                    String hash = rs.getString("password_hash");
+                    boolean active = rs.getBoolean("active");
+                    if (!active) {
+                        inactiveCount++;
+                    }
+                    switch (username) {
+                        case "admin", "varga.eszter" -> {
+                            assertTrue(encoder.matches("Admin123!", hash));
+                            assertTrue(active);
+                        }
+                        case "dispatcher", "nagy.petra" -> {
+                            assertTrue(encoder.matches("Dispatcher123!", hash));
+                            assertTrue(active);
+                        }
+                        case "worker", "toth.bence", "kiss.laszlo" -> {
+                            assertTrue(encoder.matches("Worker123!", hash));
+                            assertTrue(active);
+                        }
+                        case "inaktiv.user" -> {
+                            assertTrue(encoder.matches("Worker123!", hash));
+                            assertFalse(active);
+                        }
+                        default -> throw new AssertionError("Unexpected seeded user: " + username);
+                    }
                 }
+                assertEquals(8, count);
+                assertEquals(1, inactiveCount);
             }
-            assertEquals(3, count);
+
+            // Verify every shelf's current_weight_kg and current_volume_m3 exactly match its seeded inventory_items
+            try (ResultSet rs = st.executeQuery("""
+                    SELECT s.code,
+                           s.current_weight_kg,
+                           COALESCE(SUM(ii.quantity * p.unit_weight_kg), 0) AS calc_weight,
+                           s.current_volume_m3,
+                           COALESCE(SUM(ii.quantity * p.unit_volume_m3), 0) AS calc_volume
+                    FROM shelves s
+                    LEFT JOIN inventory_items ii ON ii.shelf_id = s.id
+                    LEFT JOIN lots l ON l.id = ii.lot_id
+                    LEFT JOIN products p ON p.id = l.product_id
+                    GROUP BY s.id, s.code, s.current_weight_kg, s.current_volume_m3
+                    """)) {
+                int shelfCount = 0;
+                while (rs.next()) {
+                    shelfCount++;
+                    assertEquals(0, rs.getBigDecimal("current_weight_kg").compareTo(rs.getBigDecimal("calc_weight")),
+                            "Weight mismatch on shelf " + rs.getString("code"));
+                    assertEquals(0, rs.getBigDecimal("current_volume_m3").compareTo(rs.getBigDecimal("calc_volume")),
+                            "Volume mismatch on shelf " + rs.getString("code"));
+                }
+                assertEquals(10, shelfCount);
+            }
+
+            // Verify every inventory_item's reserved_quantity matches ACTIVE stock_reservations sum
+            try (ResultSet rs = st.executeQuery("""
+                    SELECT ii.id,
+                           ii.reserved_quantity,
+                           COALESCE(SUM(CASE WHEN sr.status = 'ACTIVE' THEN sr.quantity ELSE 0 END), 0) AS calc_reserved
+                    FROM inventory_items ii
+                    LEFT JOIN stock_reservations sr ON sr.inventory_item_id = ii.id
+                    GROUP BY ii.id, ii.reserved_quantity
+                    """)) {
+                int itemCount = 0;
+                while (rs.next()) {
+                    itemCount++;
+                    assertEquals(rs.getInt("calc_reserved"), rs.getInt("reserved_quantity"),
+                            "Reserved quantity mismatch on inventory item " + rs.getLong("id"));
+                }
+                assertEquals(17, itemCount);
+            }
         }
     }
 }

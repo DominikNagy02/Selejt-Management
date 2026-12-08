@@ -198,13 +198,13 @@ class StockReservationIntegrationTest {
     void reserveReleaseReReserveAndConsumeUpdatesStockAndShelfInOneTransaction() {
         InboundResponse earlierLot = inventoryService.receive(new InboundRequest(
                 product.getId(), shelf.getId(), 0, "BATCH-EARLY", LocalDate.of(2026, 12, 10), 4
-        ));
+        ), testUserId);
         InboundResponse laterLot = inventoryService.receive(new InboundRequest(
                 product.getId(), shelf.getId(), 1, "BATCH-LATE", LocalDate.of(2027, 6, 10), 6
-        ));
+        ), testUserId);
         inventoryService.receive(new InboundRequest(
                 product.getId(), shelf.getId(), 2, "BATCH-EXPIRED", LocalDate.of(2026, 11, 1), 5
-        ));
+        ), testUserId);
 
         assertEquals(0, stockReservationService.availableQuantity(null));
         assertEquals(15, stockReservationService.availableQuantityForProduct(product.getId(), warehouse.getId()));
@@ -276,7 +276,7 @@ class StockReservationIntegrationTest {
     void concurrentReservationsAndStaleVersionsTriggerConflict() throws Exception {
         InboundResponse inbound = inventoryService.receive(new InboundRequest(
                 product.getId(), shelf.getId(), 0, "BATCH-CONC", LocalDate.of(2027, 12, 31), 10
-        ));
+        ), testUserId);
 
         // 1. Direct optimistic locking check on InventoryItemEntity (@Version)
         InventoryItemEntity staleItem = inventoryItemRepository.findById(inbound.inventoryItemId()).orElseThrow();
@@ -351,7 +351,7 @@ class StockReservationIntegrationTest {
     void timeoutJobExpiresOverdueReservationsUsingFixedClock() {
         InboundResponse inbound = inventoryService.receive(new InboundRequest(
                 product.getId(), shelf.getId(), 0, "BATCH-TTL", LocalDate.of(2027, 12, 31), 10
-        ));
+        ), testUserId);
 
         List<StockReservationEntity> created = stockReservationService.reserve(
                 ReservationCommand.forPicking(product.getId(), 6, testUserId, warehouse.getId(), null, null)
@@ -398,10 +398,10 @@ class StockReservationIntegrationTest {
     void lotScopedReservationSelectsOnlyRequestedLotAndRejectsShortageInThatLot() {
         inventoryService.receive(new InboundRequest(
                 product.getId(), shelf.getId(), 0, "BATCH-SOON", LocalDate.of(2026, 12, 5), 10
-        ));
+        ), testUserId);
         InboundResponse specificLotItem = inventoryService.receive(new InboundRequest(
                 product.getId(), shelf.getId(), 1, "BATCH-SPECIFIC", LocalDate.of(2027, 12, 31), 5
-        ));
+        ), testUserId);
         Long specificLotId = lotRepository.findByProductIdAndLotNumber(product.getId(), "BATCH-SPECIFIC")
                 .orElseThrow().getId();
 

@@ -22,6 +22,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -180,12 +181,10 @@ class WarehouseHierarchyRepositoryTest {
 
         ZoneEntity zone = new ZoneEntity(wh, "Z-ACT", "Aktív Zóna", ZoneType.HAZARDOUS, true);
         wh.addZone(zone);
-        warehouseRepository.saveAndFlush(wh);
-
         assertEquals(1, wh.getZones().size());
         wh.removeZone(zone);
-        warehouseRepository.saveAndFlush(wh);
         assertEquals(0, wh.getZones().size());
+        assertNull(zone.getWarehouse());
 
         assertNotNull(wh.toString());
         assertNotNull(zone.toString());

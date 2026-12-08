@@ -96,6 +96,9 @@ public class TaskExecutionController {
     }
 
     public void handleScannedShelf(String shelfCode) {
+        if (presenter == null || busy || scannedShelfField.isDisable()) {
+            return;
+        }
         if (shelfCode == null || shelfCode.isBlank()) {
             showFeedback(false, "Nincs beolvasott polckód.");
             return;
@@ -128,6 +131,9 @@ public class TaskExecutionController {
     }
 
     public void triggerCancelInputs() {
+        if (busy) {
+            return;
+        }
         scannedShelfField.clear();
         noteField.clear();
         hideFeedback();
@@ -135,7 +141,7 @@ public class TaskExecutionController {
 
     @FXML
     protected void onRefreshTasks() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -158,7 +164,7 @@ public class TaskExecutionController {
 
     @FXML
     protected void onAcceptTask() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -178,7 +184,7 @@ public class TaskExecutionController {
 
     @FXML
     protected void onCompleteTask() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();

@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,6 +36,7 @@ public class WarehouseController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public PageResponse<WarehouseResponse> findAll(
             @RequestParam(name = "activeOnly", required = false) Boolean activeOnly,
             @PageableDefault(size = 20) Pageable pageable
@@ -43,17 +45,20 @@ public class WarehouseController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public WarehouseResponse findById(@PathVariable("id") Long id) {
         return warehouseService.findById(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse create(@Valid @RequestBody WarehouseRequest request) {
         return warehouseService.create(request);
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse update(
             @PathVariable("id") Long id,
             @Valid @RequestBody WarehouseRequest request
@@ -62,6 +67,7 @@ public class WarehouseController {
     }
 
     @PatchMapping("/{id}/deactivate")
+    @PreAuthorize("hasRole('ADMIN')")
     public WarehouseResponse deactivate(@PathVariable("id") Long id) {
         return warehouseService.deactivate(id);
     }

@@ -66,18 +66,21 @@ class DemoAdminViewFacadeTest {
         assertThat(loads).hasSize(3);
 
         ZoneLoadDto normalZone = loads.get(0);
-        assertThat(normalZone.getName()).isEqualTo("A-Zóna (Száraz raktár - Normál)");
-        assertThat(normalZone.getCurrentWeight()).isEqualTo(4500);
-        assertThat(normalZone.getMaxWeight()).isEqualTo(6000);
-        assertThat(normalZone.getPercentage()).isEqualTo(75);
-        assertThat(normalZone.isCritical()).isFalse();
-        assertThat(normalZone.getProgressBarClass()).isEqualTo("bg-primary");
-        assertThat(normalZone.getDetailsTextClass()).isEqualTo("text-muted");
+        assertThat(normalZone.name()).isEqualTo("A-Zóna (Száraz raktár - Normál)");
+        assertThat(normalZone.currentWeight()).isEqualByComparingTo("4500.000");
+        assertThat(normalZone.maxWeight()).isEqualByComparingTo("6000.000");
+        assertThat(normalZone.percentage()).isEqualTo(75);
+        assertThat(normalZone.critical()).isFalse();
+        assertThat(normalZone.progressBarClass()).isEqualTo("bg-primary");
+        assertThat(normalZone.detailsTextClass()).isEqualTo("text-muted");
         assertThat(normalZone.getDisplayDetails()).isEqualTo("4500 / 6000 kg (75%)");
 
         ZoneLoadDto criticalZone = loads.get(1);
-        assertThat(criticalZone.isCritical()).isTrue();
+        assertThat(criticalZone.critical()).isTrue();
         assertThat(criticalZone.getDisplayDetails()).contains("- Kritikus!");
+
+        ZoneLoadDto nullWeightsZone = new ZoneLoadDto("Üres", null, null, 0, false, "bg-success", "text-muted");
+        assertThat(nullWeightsZone.getDisplayDetails()).isEqualTo("0 / 0 kg (0%)");
     }
 
     @Test
@@ -87,15 +90,15 @@ class DemoAdminViewFacadeTest {
         assertThat(alerts).hasSize(2);
 
         StockAlertDto alert1 = alerts.get(0);
-        assertThat(alert1.getTitle()).isEqualTo("Fékfolyadék DOT4 (SKU-1092)");
-        assertThat(alert1.getBadgeText()).isEqualTo("Készlet: 3 db (Min: 10 db)");
-        assertThat(alert1.getBadgeSeverity()).isEqualTo("danger");
-        assertThat(alert1.getLocation()).isNull();
-        assertThat(alert1.getActionLabel()).isEqualTo("Rendelés");
+        assertThat(alert1.title()).isEqualTo("Fékfolyadék DOT4 (SKU-1092)");
+        assertThat(alert1.badgeText()).isEqualTo("Készlet: 3 db (Min: 10 db)");
+        assertThat(alert1.badgeSeverity()).isEqualTo("danger");
+        assertThat(alert1.location()).isNull();
+        assertThat(alert1.actionLabel()).isEqualTo("Rendelés");
 
         StockAlertDto alert2 = alerts.get(1);
-        assertThat(alert2.getLocation()).isEqualTo("Polc: A-02-1");
-        assertThat(alert2.getActionLabel()).isNull();
+        assertThat(alert2.location()).isEqualTo("Polc: A-02-1");
+        assertThat(alert2.actionLabel()).isNull();
     }
 
     @Test

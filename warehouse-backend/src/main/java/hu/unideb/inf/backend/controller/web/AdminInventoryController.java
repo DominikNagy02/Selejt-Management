@@ -6,6 +6,7 @@ import hu.unideb.inf.core.dto.InboundRequest;
 import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.WmsBusinessException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
 import jakarta.validation.Valid;
@@ -69,11 +70,18 @@ public class AdminInventoryController {
             @RequestParam(name = "productId", required = false) Long productId,
             @RequestParam(name = "quantity", required = false) Integer quantity,
             @RequestParam(name = "shelfId", required = false) Long shelfId,
-            Model model) {
+            Model model,
+            RedirectAttributes redirectAttributes) {
         int effectiveQuantity = (quantity != null && quantity > 0) ? quantity : 1;
-        List<ShelfSuggestionResponse> suggestions = (productId != null)
-                ? adminViewFacade.suggestShelves(productId, effectiveQuantity)
-                : List.of();
+        List<ShelfSuggestionResponse> suggestions;
+        try {
+            suggestions = (productId != null)
+                    ? adminViewFacade.suggestShelves(productId, effectiveQuantity)
+                    : List.of();
+        } catch (ResourceNotFoundException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+            return "redirect:/admin/inventory";
+        }
         Long effectiveShelfId = shelfId;
         if (effectiveShelfId == null && !suggestions.isEmpty()) {
             effectiveShelfId = suggestions.get(0).shelfId();
@@ -123,7 +131,11 @@ public class AdminInventoryController {
         if (inboundRequest.productId() == null || inboundRequest.quantity() <= 0) {
             return List.of();
         }
-        return adminViewFacade.suggestShelves(inboundRequest.productId(), inboundRequest.quantity());
+        try {
+            return adminViewFacade.suggestShelves(inboundRequest.productId(), inboundRequest.quantity());
+        } catch (ResourceNotFoundException ex) {
+            return List.of();
+        }
     }
 
     private void populateLayoutAttributes(Model model) {

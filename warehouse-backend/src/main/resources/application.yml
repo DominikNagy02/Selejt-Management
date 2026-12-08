@@ -1,9 +1,9 @@
-# Alkalmazás konfiguráció (profilok: dev, prod, test)
+# Alkalmazás konfiguráció (profilok: local, dev, prod, test)
 spring:
   application:
     name: warehouse-backend
   profiles:
-    default: dev
+    default: local
   jpa:
     open-in-view: false
 

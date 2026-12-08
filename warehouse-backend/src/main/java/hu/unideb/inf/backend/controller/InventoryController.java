@@ -1,5 +1,6 @@
 package hu.unideb.inf.backend.controller;
 
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.inventory.InventoryService;
 import hu.unideb.inf.backend.service.suggestion.ShelfSuggestionService;
 import hu.unideb.inf.core.dto.InboundRequest;
@@ -13,10 +14,10 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -31,10 +32,12 @@ public class InventoryController {
 
     private final InventoryService inventoryService;
     private final ShelfSuggestionService shelfSuggestionService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
 
     public InventoryController(
             InventoryService inventoryService,
-            ShelfSuggestionService shelfSuggestionService
+            ShelfSuggestionService shelfSuggestionService,
+            AuthenticatedUserProvider authenticatedUserProvider
     ) {
         this.inventoryService = Objects.requireNonNull(
                 inventoryService,
@@ -44,9 +47,14 @@ public class InventoryController {
                 shelfSuggestionService,
                 "shelfSuggestionService must not be null"
         );
+        this.authenticatedUserProvider = Objects.requireNonNull(
+                authenticatedUserProvider,
+                "authenticatedUserProvider must not be null"
+        );
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
     public PageResponse<InboundResponse> findAll(
             @RequestParam(name = "shelfId", required = false) Long shelfId,
             @RequestParam(name = "productId", required = false) Long productId,
@@ -59,30 +67,28 @@ public class InventoryController {
 
     @PostMapping("/inbound")
     @ResponseStatus(HttpStatus.CREATED)
-    public InboundResponse receive(
-            @Valid @RequestBody InboundRequest request,
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
-    ) {
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
+    public InboundResponse receive(@Valid @RequestBody InboundRequest request) {
+        Long userId = authenticatedUserProvider.requireCurrentActor().userId();
         return inventoryService.receive(request, userId);
     }
 
     @PostMapping("/transfer")
-    public InboundResponse transfer(
-            @Valid @RequestBody TransferRequest request,
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
-    ) {
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
+    public InboundResponse transfer(@Valid @RequestBody TransferRequest request) {
+        Long userId = authenticatedUserProvider.requireCurrentActor().userId();
         return inventoryService.transfer(request, userId);
     }
 
     @PostMapping("/scrap")
-    public InboundResponse scrap(
-            @Valid @RequestBody ScrapRequest request,
-            @RequestHeader(name = "X-User-Id", defaultValue = "1") Long userId
-    ) {
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public InboundResponse scrap(@Valid @RequestBody ScrapRequest request) {
+        Long userId = authenticatedUserProvider.requireCurrentActor().userId();
         return inventoryService.scrap(request, userId);
     }
 
     @GetMapping("/suggest-shelf")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'WORKER')")
     public List<ShelfSuggestionResponse> suggestShelf(
             @RequestParam(name = "productId") Long productId,
             @RequestParam(name = "quantity") int quantity,

@@ -5,6 +5,8 @@ import hu.unideb.inf.backend.service.facade.AdminViewFacade;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.DuplicateResourceException;
+import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -83,6 +85,8 @@ class AdminProductControllerTest {
                 .andExpect(content().string(containsString("Terméktörzs Katalógus")))
                 .andExpect(content().string(containsString("SKU-1092")))
                 .andExpect(content().string(containsString("Fékfolyadék DOT4")))
+                .andExpect(content().string(containsString("Normál")))
+                .andExpect(content().string(containsString("Hűtött")))
                 .andExpect(content().string(containsString("Veszélyes")));
     }
 
@@ -108,7 +112,12 @@ class AdminProductControllerTest {
                 .andExpect(view().name("admin/products/form"))
                 .andExpect(model().attribute("isEdit", false))
                 .andExpect(model().attributeExists("productRequest"))
-                .andExpect(content().string(containsString("Új Termék Rögzítése")));
+                .andExpect(content().string(containsString("Új Termék Rögzítése")))
+                .andExpect(content().string(containsString("alapadatait")))
+                .andExpect(content().string(containsString("input-group has-validation")))
+                .andExpect(content().string(containsString("Normál")))
+                .andExpect(content().string(containsString("Hűtött")))
+                .andExpect(content().string(containsString("Veszélyes")));
     }
 
     @Test
@@ -192,5 +201,60 @@ class AdminProductControllerTest {
                 .andExpect(model().hasErrors());
 
         verify(adminViewFacade, never()).updateProduct(any(), any());
+    }
+
+    @Test
+    @DisplayName("GET /admin/products/{id}/edit when product does not exist should redirect with flash errorMessage")
+    void showEditForm_whenNotFound_shouldRedirectWithFlashError() throws Exception {
+        ResourceNotFoundException notFound = ResourceNotFoundException.of("Product", 999L);
+        given(adminViewFacade.getProductById(999L)).willThrow(notFound);
+
+        mockMvc.perform(get("/admin/products/999/edit"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/products"))
+                .andExpect(flash().attribute("errorMessage", notFound.getMessage()));
+    }
+
+    @Test
+    @DisplayName("POST /admin/products when business exception occurs should return form with errorMessage")
+    void createProduct_withBusinessError_shouldReturnFormWithErrorMessage() throws Exception {
+        given(adminViewFacade.createProduct(any(ProductRequest.class)))
+                .willThrow(new DuplicateResourceException("Product", "sku", "SKU-1092"));
+
+        mockMvc.perform(post("/admin/products")
+                        .param("sku", "SKU-1092")
+                        .param("barcode", "5901234567890")
+                        .param("name", "Duplikált Termék")
+                        .param("unitWeightKg", "1.000")
+                        .param("unitVolumeM3", "0.001000")
+                        .param("requiredZoneType", "NORMAL")
+                        .param("minStockLevel", "5")
+                        .param("requiresExpiry", "false")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/products/form"))
+                .andExpect(model().attributeExists("errorMessage"));
+    }
+
+    @Test
+    @DisplayName("POST /admin/products/{id} when business exception occurs should return form with errorMessage")
+    void updateProduct_withBusinessError_shouldReturnFormWithErrorMessage() throws Exception {
+        given(adminViewFacade.updateProduct(eq(1L), any(ProductRequest.class)))
+                .willThrow(new IllegalArgumentException("Duplikált vonalkód"));
+
+        mockMvc.perform(post("/admin/products/1")
+                        .param("sku", "SKU-1092")
+                        .param("barcode", "5901234567890")
+                        .param("name", "Módosított Termék")
+                        .param("unitWeightKg", "1.000")
+                        .param("unitVolumeM3", "0.001000")
+                        .param("requiredZoneType", "NORMAL")
+                        .param("minStockLevel", "5")
+                        .param("requiresExpiry", "false")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/products/form"))
+                .andExpect(model().attribute("errorMessage", "Duplikált vonalkód"))
+                .andExpect(content().string(containsString("Duplikált vonalkód")));
     }
 }

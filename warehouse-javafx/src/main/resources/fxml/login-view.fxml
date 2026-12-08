@@ -23,11 +23,11 @@
 
     <VBox spacing="6" maxWidth="380">
         <Label text="Jelszó:"/>
-        <PasswordField fx:id="passwordField" promptText="pl. worker123" onAction="#onLogin"/>
+        <PasswordField fx:id="passwordField" promptText="pl. Worker123!" onAction="#onLogin"/>
     </VBox>
 
     <CheckBox fx:id="demoModeCheckBox" text="Demó mód (backend nélkül: worker / worker123)"
-              selected="true" onAction="#onDemoModeToggled"/>
+              selected="false" onAction="#onDemoModeToggled"/>
 
     <Button fx:id="loginButton" text="Bejelentkezés (ENTER)" defaultButton="true"
             styleClass="primary-button" maxWidth="380" onAction="#onLogin"/>

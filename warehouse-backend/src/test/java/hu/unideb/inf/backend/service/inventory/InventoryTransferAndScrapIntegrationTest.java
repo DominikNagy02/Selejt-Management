@@ -67,6 +67,7 @@ class InventoryTransferAndScrapIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private Long userId;
     private ZoneEntity normalZone;
     private ShelfEntity sourceShelf;
     private ShelfEntity targetShelf;
@@ -81,6 +82,7 @@ class InventoryTransferAndScrapIntegrationTest {
                 "INSERT INTO users (username, password_hash, full_name, role, active, version, created_at, updated_at) "
                         + "VALUES ('tr_user', 'hash', 'Transfer Worker', 'WORKER', true, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
         );
+        userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'tr_user'", Long.class);
         WarehouseEntity warehouse = warehouseRepository.save(
                 new WarehouseEntity("WH-TR-01", "Debrecen", "Kassai út 26.", true)
         );
@@ -133,7 +135,7 @@ class InventoryTransferAndScrapIntegrationTest {
     void transferMovesStockPreservesReceivedAtUpdatesLoadsAndDepletesEmptySource() {
         InboundResponse inbound = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), sourceShelf.getId(), 0, "BATCH-TR-1", LocalDate.of(2027, 10, 1), 10
-        ));
+        ), userId);
         Instant originalReceivedAt = Instant.parse("2025-05-01T08:00:00Z");
         InventoryItemEntity sourceEntity = inventoryItemRepository.findById(inbound.inventoryItemId()).orElseThrow();
         sourceEntity.setReceivedAt(originalReceivedAt);
@@ -141,7 +143,7 @@ class InventoryTransferAndScrapIntegrationTest {
 
         InboundResponse partial = inventoryService.transfer(new TransferRequest(
                 inbound.inventoryItemId(), sourceShelf.getId(), 0, targetShelf.getId(), 1, 4, "Átrendezés"
-        ));
+        ), userId);
         assertEquals(targetShelf.getId(), partial.shelfId());
         assertEquals(1, partial.tierLevel());
         assertEquals(4, partial.quantity());
@@ -155,7 +157,7 @@ class InventoryTransferAndScrapIntegrationTest {
 
         InboundResponse merged = inventoryService.transfer(new TransferRequest(
                 inbound.inventoryItemId(), sourceShelf.getId(), 0, targetShelf.getId(), 1, 6, "Teljes áthelyezés"
-        ));
+        ), userId);
         assertEquals(partial.inventoryItemId(), merged.inventoryItemId());
         assertEquals(10, merged.quantity());
         assertEquals(originalReceivedAt, merged.timestamp());
@@ -169,7 +171,7 @@ class InventoryTransferAndScrapIntegrationTest {
 
         InboundResponse reactivated = inventoryService.transfer(new TransferRequest(
                 merged.inventoryItemId(), targetShelf.getId(), 1, sourceShelf.getId(), 0, 3, "Visszamozgatás"
-        ));
+        ), userId);
         assertEquals(inbound.inventoryItemId(), reactivated.inventoryItemId());
         assertEquals(InventoryStatus.STORED, reactivated.status());
         assertEquals(3, reactivated.quantity());
@@ -180,11 +182,11 @@ class InventoryTransferAndScrapIntegrationTest {
     void transferAcrossTiersOnSameShelfDoesNotDoubleCountShelfLoad() {
         InboundResponse inbound = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), sourceShelf.getId(), 0, "BATCH-TIER", null, 18
-        ));
+        ), userId);
 
         InboundResponse moved = inventoryService.transfer(new TransferRequest(
                 inbound.inventoryItemId(), sourceShelf.getId(), 0, sourceShelf.getId(), 2, 5, "Szintcsere"
-        ));
+        ), userId);
         assertEquals(sourceShelf.getId(), moved.shelfId());
         assertEquals(2, moved.tierLevel());
         assertEquals(5, moved.quantity());
@@ -199,10 +201,10 @@ class InventoryTransferAndScrapIntegrationTest {
     void transferRejectsInsufficientStockReservedStockAndFullTargetWithRollback() {
         InboundResponse source = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), sourceShelf.getId(), 0, "BATCH-SRC", null, 10
-        ));
+        ), userId);
         inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), targetShelf.getId(), 0, "BATCH-FILL", null, 18
-        ));
+        ), userId);
 
         InventoryItemEntity sourceItem = inventoryItemRepository.findById(source.inventoryItemId()).orElseThrow();
         sourceItem.setReservedQuantity(4);
@@ -212,7 +214,7 @@ class InventoryTransferAndScrapIntegrationTest {
                 InsufficientStockException.class,
                 () -> inventoryService.transfer(new TransferRequest(
                         source.inventoryItemId(), sourceShelf.getId(), 0, targetShelf.getId(), 1, 7, "Túl sok"
-                ))
+                ), userId)
         );
         assertEquals(409, insufficient.getHttpStatus());
         assertEquals(6, insufficient.getAvailableQuantity());
@@ -221,7 +223,7 @@ class InventoryTransferAndScrapIntegrationTest {
                 ShelfCapacityExceededException.class,
                 () -> inventoryService.transfer(new TransferRequest(
                         source.inventoryItemId(), sourceShelf.getId(), 0, targetShelf.getId(), 1, 5, "Teli cél"
-                ))
+                ), userId)
         );
         assertEquals(409, full.getHttpStatus());
         assertEquals("S-TR-02", full.getShelfCode());
@@ -238,7 +240,7 @@ class InventoryTransferAndScrapIntegrationTest {
     void transferValidatesLocationMismatchSameLocationZoneMismatchAndMissingResources() {
         InboundResponse chilledItem = inventoryService.receive(new InboundRequest(
                 chilledProduct.getId(), chilledShelf.getId(), 0, "BATCH-COLD-TR", null, 5
-        ));
+        ), userId);
         ShelfEntity inactiveShelf = shelfRepository.save(new ShelfEntity(
                 normalZone, "S-TR-INACT", StorageType.RACK, 2,
                 new BigDecimal("100.000"), new BigDecimal("2.000000"), false
@@ -248,7 +250,7 @@ class InventoryTransferAndScrapIntegrationTest {
                 InvalidTransferException.class,
                 () -> inventoryService.transfer(new TransferRequest(
                         chilledItem.inventoryItemId(), chilledShelf.getId(), 0, chilledShelf.getId(), 0, 1, null
-                ))
+                ), userId)
         );
         assertEquals(400, sameLocation.getHttpStatus());
 
@@ -256,7 +258,7 @@ class InventoryTransferAndScrapIntegrationTest {
                 InvalidTransferException.class,
                 () -> inventoryService.transfer(new TransferRequest(
                         chilledItem.inventoryItemId(), sourceShelf.getId(), 0, targetShelf.getId(), 0, 1, null
-                ))
+                ), userId)
         );
         assertEquals(409, wrongSource.getHttpStatus());
 
@@ -264,33 +266,33 @@ class InventoryTransferAndScrapIntegrationTest {
                 ZoneMismatchException.class,
                 () -> inventoryService.transfer(new TransferRequest(
                         chilledItem.inventoryItemId(), chilledShelf.getId(), 0, targetShelf.getId(), 0, 2, null
-                ))
+                ), userId)
         );
         assertEquals(409, zoneMismatch.getHttpStatus());
 
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.transfer(new TransferRequest(
                 99999L, chilledShelf.getId(), 0, targetShelf.getId(), 0, 1, null
-        )));
+        ), userId));
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.transfer(new TransferRequest(
                 chilledItem.inventoryItemId(), chilledShelf.getId(), 0, 99999L, 0, 1, null
-        )));
+        ), userId));
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.transfer(new TransferRequest(
                 chilledItem.inventoryItemId(), chilledShelf.getId(), 0, inactiveShelf.getId(), 0, 1, null
-        )));
+        ), userId));
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.transfer(new TransferRequest(
                 chilledItem.inventoryItemId(), chilledShelf.getId(), 0, chilledShelf.getId(), 5, 1, null
-        )));
+        ), userId));
     }
 
     @Test
     void scrapDeductsStockUpdatesShelfLoadDepletesWhenEmptyAndBlocksReservedStock() {
         InboundResponse inbound = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), sourceShelf.getId(), 0, "BATCH-SCRAP", null, 10
-        ));
+        ), userId);
 
         InboundResponse partialScrap = inventoryService.scrap(new ScrapRequest(
                 inbound.inventoryItemId(), 4, "Sérült csomagolás"
-        ));
+        ), userId);
         assertEquals(6, partialScrap.quantity());
         assertEquals(InventoryStatus.STORED, partialScrap.status());
         assertEquals(0, new BigDecimal("30.000").compareTo(partialScrap.currentShelfWeightKg()));
@@ -302,20 +304,20 @@ class InventoryTransferAndScrapIntegrationTest {
 
         ReservationConflictException reservedEx = assertThrows(
                 ReservationConflictException.class,
-                () -> inventoryService.scrap(new ScrapRequest(inbound.inventoryItemId(), 3, "Törött"))
+                () -> inventoryService.scrap(new ScrapRequest(inbound.inventoryItemId(), 3, "Törött"), userId)
         );
         assertEquals(409, reservedEx.getHttpStatus());
         assertEquals(2, reservedEx.getAvailableQuantity());
 
         InsufficientStockException tooManyEx = assertThrows(
                 InsufficientStockException.class,
-                () -> inventoryService.scrap(new ScrapRequest(inbound.inventoryItemId(), 10, "Túl sok"))
+                () -> inventoryService.scrap(new ScrapRequest(inbound.inventoryItemId(), 10, "Túl sok"), userId)
         );
         assertEquals(409, tooManyEx.getHttpStatus());
 
         InboundResponse scrapUnreserved = inventoryService.scrap(new ScrapRequest(
                 inbound.inventoryItemId(), 2, "Sérült"
-        ));
+        ), userId);
         assertEquals(4, scrapUnreserved.quantity());
         assertEquals(0, new BigDecimal("20.000").compareTo(scrapUnreserved.currentShelfWeightKg()));
 
@@ -325,7 +327,7 @@ class InventoryTransferAndScrapIntegrationTest {
 
         InboundResponse depletedScrap = inventoryService.scrap(new ScrapRequest(
                 inbound.inventoryItemId(), 4, "Lejárt tétel"
-        ));
+        ), userId);
         assertEquals(0, depletedScrap.quantity());
         assertEquals(InventoryStatus.DEPLETED, depletedScrap.status());
         assertEquals(0, BigDecimal.ZERO.compareTo(depletedScrap.currentShelfWeightKg()));
@@ -333,11 +335,11 @@ class InventoryTransferAndScrapIntegrationTest {
 
         assertThrows(
                 InsufficientStockException.class,
-                () -> inventoryService.scrap(new ScrapRequest(inbound.inventoryItemId(), 1, "Üres tétel"))
+                () -> inventoryService.scrap(new ScrapRequest(inbound.inventoryItemId(), 1, "Üres tétel"), userId)
         );
         assertThrows(
                 ResourceNotFoundException.class,
-                () -> inventoryService.scrap(new ScrapRequest(99999L, 1, "Hiányzó tétel"))
+                () -> inventoryService.scrap(new ScrapRequest(99999L, 1, "Hiányzó tétel"), userId)
         );
     }
 
@@ -345,10 +347,10 @@ class InventoryTransferAndScrapIntegrationTest {
     void transferRejectsMergingIntoBlockedTargetItemWithRollback() {
         InboundResponse source = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), sourceShelf.getId(), 0, "BATCH-BLK-TR", null, 5
-        ));
+        ), userId);
         InboundResponse target = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), targetShelf.getId(), 0, "BATCH-BLK-TR", null, 3
-        ));
+        ), userId);
         InventoryItemEntity targetItem = inventoryItemRepository.findById(target.inventoryItemId()).orElseThrow();
         targetItem.setStatus(InventoryStatus.BLOCKED);
         inventoryItemRepository.saveAndFlush(targetItem);
@@ -357,7 +359,7 @@ class InventoryTransferAndScrapIntegrationTest {
                 InvalidTransferException.class,
                 () -> inventoryService.transfer(new TransferRequest(
                         source.inventoryItemId(), sourceShelf.getId(), 0, targetShelf.getId(), 0, 2, "Összevonás"
-                ))
+                ), userId)
         );
         assertEquals(409, ex.getHttpStatus());
         assertEquals(5, inventoryItemRepository.findById(source.inventoryItemId()).orElseThrow().getQuantity());

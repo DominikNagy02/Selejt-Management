@@ -1,6 +1,8 @@
 package hu.unideb.inf.backend.controller;
 
 import hu.unideb.inf.backend.config.ClockConfig;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider.AuthenticatedActor;
 import hu.unideb.inf.backend.service.task.DeliveryOrderService;
 import hu.unideb.inf.backend.service.task.TaskService;
 import hu.unideb.inf.core.dto.DeliveryOrderCreateRequest;
@@ -58,8 +60,13 @@ class TaskAndDeliveryOrderControllerTest {
     @MockBean
     private TaskService taskService;
 
+    @MockBean
+    private AuthenticatedUserProvider authenticatedUserProvider;
+
     @Test
     void deliveryOrderAndTaskCrudAndMyTasksEndpointsWorkAndMapErrors() throws Exception {
+        AuthenticatedActor dispatcher = new AuthenticatedActor(2L, "dispatcher", Role.DISPATCHER);
+        AuthenticatedActor worker = new AuthenticatedActor(3L, "worker", Role.WORKER);
         DeliveryOrderResponse order = new DeliveryOrderResponse(
                 10L, "DO-2026-100", "Alfa Kft.", DeliveryOrderStatus.OPEN,
                 LocalDate.of(2026, 12, 31), 2L, null,
@@ -112,15 +119,14 @@ class TaskAndDeliveryOrderControllerTest {
                   "items": [{"productId": 100, "requestedQuantity": 5}]
                 }
                 """;
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(dispatcher);
         mockMvc.perform(post("/api/v1/delivery-orders")
-                        .header("X-User-Id", "2")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validDoBody))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(10));
 
         mockMvc.perform(post("/api/v1/delivery-orders")
-                        .header("X-User-Id", "2")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validDoBody))
                 .andExpect(status().isConflict())
@@ -142,8 +148,8 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(20));
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(worker);
         mockMvc.perform(get("/api/v1/tasks/my-tasks")
-                        .header("X-User-Id", "3")
                         .param("status", "PENDING"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].priority").value(1));
@@ -156,8 +162,8 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/resource-not-found"));
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(dispatcher);
         mockMvc.perform(post("/api/v1/tasks")
-                        .header("X-User-Id", "2")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"taskType":"PICKING","priority":1,"productId":100,"quantity":5,"deliveryOrderId":10,"assignedToId":3}
@@ -204,6 +210,11 @@ class TaskAndDeliveryOrderControllerTest {
                 NOW, NOW
         );
 
+        AuthenticatedActor admin = new AuthenticatedActor(1L, "admin", Role.ADMIN);
+        AuthenticatedActor dispatcher = new AuthenticatedActor(2L, "dispatcher", Role.DISPATCHER);
+        AuthenticatedActor worker = new AuthenticatedActor(3L, "worker", Role.WORKER);
+        AuthenticatedActor otherWorker = new AuthenticatedActor(9L, "worker2", Role.WORKER);
+
         when(taskService.accept(20L, 3L)).thenReturn(inProgress);
         when(taskService.accept(20L, 9L)).thenThrow(new ForbiddenOperationException("Másik raktáros feladata."));
         when(taskService.accept(21L, 3L)).thenThrow(new InvalidTaskStateException(21L, TaskStatus.COMPLETED, TaskStatus.IN_PROGRESS));
@@ -217,25 +228,27 @@ class TaskAndDeliveryOrderControllerTest {
         when(taskService.cancel(eq(20L), eq("Targoncahiba"), eq(3L), eq(Role.WORKER))).thenReturn(cancelledTask);
         when(taskService.cancel(eq(20L), eq("Query indok"), eq(2L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
         when(taskService.cancel(eq(20L), eq("Body fallback"), eq(2L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
-        when(taskService.cancel(eq(20L), isNull(), eq(1L), eq(Role.DISPATCHER))).thenReturn(cancelledTask);
+        when(taskService.cancel(eq(20L), isNull(), eq(1L), eq(Role.ADMIN))).thenReturn(cancelledTask);
 
         when(deliveryOrderService.cancel(10L, "Vevő lemondta", 2L)).thenReturn(cancelledOrder);
         when(deliveryOrderService.cancel(11L, null, 1L)).thenThrow(new IllegalArgumentException("Már visszavonva."));
 
-        mockMvc.perform(post("/api/v1/tasks/20/accept").header("X-User-Id", "3"))
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(worker);
+        mockMvc.perform(post("/api/v1/tasks/20/accept"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
 
-        mockMvc.perform(post("/api/v1/tasks/20/accept").header("X-User-Id", "9"))
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(otherWorker);
+        mockMvc.perform(post("/api/v1/tasks/20/accept"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden-operation"));
 
-        mockMvc.perform(post("/api/v1/tasks/21/accept").header("X-User-Id", "3"))
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(worker);
+        mockMvc.perform(post("/api/v1/tasks/21/accept"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-task-state"));
 
         mockMvc.perform(post("/api/v1/tasks/20/complete")
-                        .header("X-User-Id", "3")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"scannedShelfCode":"S-01","completedQuantity":5,"note":"Rendben"}
@@ -244,7 +257,6 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         mockMvc.perform(post("/api/v1/tasks/20/complete")
-                        .header("X-User-Id", "3")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"scannedShelfCode":"ROSSZ","completedQuantity":5}
@@ -252,9 +264,8 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(otherWorker);
         mockMvc.perform(post("/api/v1/tasks/20/complete")
-                        .header("X-User-Id", "9")
-                        .header("X-User-Role", "WORKER")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"scannedShelfCode":"S-01","completedQuantity":5}
@@ -270,9 +281,8 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.scannedShelfCode").isNotEmpty());
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(worker);
         mockMvc.perform(post("/api/v1/tasks/20/cancel")
-                        .header("X-User-Id", "3")
-                        .header("X-User-Role", "WORKER")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Targoncahiba"}
@@ -280,14 +290,13 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(dispatcher);
         mockMvc.perform(post("/api/v1/tasks/20/cancel")
-                        .header("X-User-Id", "2")
                         .param("reason", "Query indok"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         mockMvc.perform(post("/api/v1/tasks/20/cancel")
-                        .header("X-User-Id", "2")
                         .param("reason", "   ")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -296,12 +305,13 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(admin);
         mockMvc.perform(post("/api/v1/tasks/20/cancel"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(dispatcher);
         mockMvc.perform(post("/api/v1/delivery-orders/10/cancel")
-                        .header("X-User-Id", "2")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Vevő lemondta"}
@@ -309,19 +319,19 @@ class TaskAndDeliveryOrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(admin);
         mockMvc.perform(post("/api/v1/delivery-orders/11/cancel"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
         String tooLongReason = "x".repeat(501);
+        when(authenticatedUserProvider.requireCurrentActor()).thenReturn(dispatcher);
         mockMvc.perform(post("/api/v1/tasks/20/cancel")
-                        .header("X-User-Id", "2")
                         .param("reason", tooLongReason))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
         mockMvc.perform(post("/api/v1/delivery-orders/10/cancel")
-                        .header("X-User-Id", "2")
                         .param("reason", tooLongReason))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));

@@ -12,6 +12,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -40,6 +41,7 @@ public class ReportController {
     }
 
     @GetMapping("/inventory-summary")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public List<InventorySummaryItemDto> inventorySummary(
             @RequestParam(name = "warehouseId", required = false) Long warehouseId,
             @RequestParam(name = "zoneType", required = false) ZoneType zoneType,
@@ -49,6 +51,7 @@ public class ReportController {
     }
 
     @GetMapping(value = "/inventory-pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<byte[]> inventoryPdf(
             @RequestParam(name = "warehouseId", required = false) Long warehouseId,
             @RequestParam(name = "zoneType", required = false) ZoneType zoneType,
@@ -67,6 +70,7 @@ public class ReportController {
     }
 
     @GetMapping("/movement-history")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public MovementHistoryReportResponse movementHistory(
             @RequestParam(name = "movementType", required = false) MovementType movementType,
             @RequestParam(name = "productId", required = false) Long productId,

@@ -39,7 +39,9 @@ class MasterDataEntityTest {
         assertNotNull(w1.getZones());
 
         WarehouseEntity w2 = new WarehouseEntity("WH-01", "Másik név", "Másik cím", true);
+        w2.setId(1L);
         WarehouseEntity w3 = new WarehouseEntity("WH-02", "Másik raktár", "Cím", true);
+        w3.setId(2L);
 
         assertEquals(w1, w1);
         assertEquals(w1, w2);
@@ -97,8 +99,11 @@ class MasterDataEntityTest {
         assertNotNull(z1.getShelves());
 
         ZoneEntity z2 = new ZoneEntity(w1, "Z-DRY-01", "Név 2", ZoneType.NORMAL, true);
+        z2.setId(2L);
         ZoneEntity zDiffCode = new ZoneEntity(w1, "Z-DRY-02", "Név 2", ZoneType.NORMAL, true);
+        zDiffCode.setId(3L);
         ZoneEntity zDiffWh = new ZoneEntity(w2, "Z-DRY-01", "Név 2", ZoneType.NORMAL, true);
+        zDiffWh.setId(4L);
 
         assertEquals(z1, z1);
         assertEquals(z1, z2);
@@ -170,8 +175,10 @@ class MasterDataEntityTest {
 
         ShelfEntity s2 = new ShelfEntity(zone, "S-01-A", StorageType.RACK, 3,
                 new BigDecimal("1000.000"), new BigDecimal("5.000000"), true);
+        s2.setId(3L);
         ShelfEntity s3 = new ShelfEntity(zone, "S-01-B", StorageType.RACK, 3,
                 new BigDecimal("1000.000"), new BigDecimal("5.000000"), true);
+        s3.setId(4L);
 
         assertEquals(s1, s1);
         assertEquals(s1, s2);
@@ -235,8 +242,10 @@ class MasterDataEntityTest {
 
         ProductEntity p2 = new ProductEntity("SKU-001", "BAR-002", "Név", "Leírás",
                 new BigDecimal("0.500"), new BigDecimal("0.001000"), null, 10, true);
+        p2.setId(4L);
         ProductEntity p3 = new ProductEntity("SKU-002", "BAR-003", "Név", "Leírás",
                 new BigDecimal("0.500"), new BigDecimal("0.001000"), ZoneType.CHILLED, 10, true);
+        p3.setId(5L);
 
         assertEquals(p1, p1);
         assertEquals(p1, p2);

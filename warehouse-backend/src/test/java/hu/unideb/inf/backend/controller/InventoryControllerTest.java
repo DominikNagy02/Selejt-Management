@@ -1,6 +1,8 @@
 package hu.unideb.inf.backend.controller;
 
 import hu.unideb.inf.backend.config.ClockConfig;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider.AuthenticatedActor;
 import hu.unideb.inf.backend.service.inventory.InventoryService;
 import hu.unideb.inf.backend.service.suggestion.ShelfSuggestionService;
 import hu.unideb.inf.core.dto.InboundRequest;
@@ -10,6 +12,7 @@ import hu.unideb.inf.core.dto.ScrapRequest;
 import hu.unideb.inf.core.dto.ShelfSuggestionResponse;
 import hu.unideb.inf.core.dto.TransferRequest;
 import hu.unideb.inf.core.enums.InventoryStatus;
+import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.InsufficientStockException;
 import hu.unideb.inf.core.exception.InvalidTransferException;
@@ -56,8 +59,13 @@ class InventoryControllerTest {
     @MockBean
     private ShelfSuggestionService shelfSuggestionService;
 
+    @MockBean
+    private AuthenticatedUserProvider authenticatedUserProvider;
+
     @Test
     void inboundInventoryAndSuggestionEndpointsReturnExpectedResponsesAndErrors() throws Exception {
+        when(authenticatedUserProvider.requireCurrentActor())
+                .thenReturn(new AuthenticatedActor(1L, "worker1", Role.WORKER));
         InboundResponse item = new InboundResponse(
                 884L, 102L, "SKU-102", "Csavar", 45L, "S-04-12", 0,
                 "BATCH-2026-A1", LocalDate.of(2027, 12, 31), 50,
@@ -142,6 +150,8 @@ class InventoryControllerTest {
 
     @Test
     void transferAndScrapEndpointsReturnExpectedResponsesAndErrors() throws Exception {
+        when(authenticatedUserProvider.requireCurrentActor())
+                .thenReturn(new AuthenticatedActor(1L, "dispatcher1", Role.DISPATCHER));
         InboundResponse moved = new InboundResponse(
                 885L, 102L, "SKU-102", "Csavar", 46L, "S-04-13", 1,
                 "BATCH-2026-A1", LocalDate.of(2027, 12, 31), 20,

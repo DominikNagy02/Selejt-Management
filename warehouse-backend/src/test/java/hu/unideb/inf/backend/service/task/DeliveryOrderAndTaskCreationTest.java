@@ -180,7 +180,7 @@ class DeliveryOrderAndTaskCreationTest {
     void createsDeliveryOrderAndPickingTransferPutawayAndScrapTasks() {
         InboundResponse stock = inventoryService.receive(new InboundRequest(
                 product.getId(), sourceShelf.getId(), 0, "BATCH-F9-1", LocalDate.of(2027, 12, 31), 20
-        ));
+        ), workerId);
         Long lotId = lotRepository.findByProductIdAndLotNumber(product.getId(), "BATCH-F9-1").orElseThrow().getId();
 
         DeliveryOrderResponse order = deliveryOrderService.create(new DeliveryOrderCreateRequest(
@@ -282,7 +282,7 @@ class DeliveryOrderAndTaskCreationTest {
     void acceptCompleteCancelAndDeliveryOrderCancelEnforceRulesAndRebindReservations() {
         InboundResponse stock = inventoryService.receive(new InboundRequest(
                 product.getId(), sourceShelf.getId(), 0, "BATCH-LC-1", LocalDate.of(2027, 12, 31), 10
-        ));
+        ), workerId);
 
         DeliveryOrderResponse order = deliveryOrderService.create(new DeliveryOrderCreateRequest(
                 "DO-2026-002",
@@ -453,13 +453,13 @@ class DeliveryOrderAndTaskCreationTest {
         ));
         InboundResponse lotEarly = inventoryService.receive(new InboundRequest(
                 product.getId(), sourceShelf.getId(), 0, "BATCH-EARLY", LocalDate.of(2027, 1, 1), 10
-        ));
+        ), workerId);
         InboundResponse lotLate = inventoryService.receive(new InboundRequest(
                 product.getId(), sourceShelf.getId(), 1, "BATCH-LATE", LocalDate.of(2027, 12, 31), 5
-        ));
+        ), workerId);
         InboundResponse otherStock = inventoryService.receive(new InboundRequest(
                 otherProduct.getId(), targetShelf.getId(), 0, "BATCH-OTHER", LocalDate.of(2027, 6, 1), 5
-        ));
+        ), workerId);
         Long lateLotId = lotRepository.findByProductIdAndLotNumber(product.getId(), "BATCH-LATE").orElseThrow().getId();
         Long otherLotId = lotRepository.findByProductIdAndLotNumber(otherProduct.getId(), "BATCH-OTHER").orElseThrow().getId();
 

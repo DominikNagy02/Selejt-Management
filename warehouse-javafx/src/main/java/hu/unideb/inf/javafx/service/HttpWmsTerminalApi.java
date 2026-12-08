@@ -99,7 +99,7 @@ public class HttpWmsTerminalApi implements WmsTerminalApi {
 
     @Override
     public CompletableFuture<List<InboundResponse>> fetchInventoryByShelf(long shelfId) {
-        String path = "/api/v1/inventory?shelfId=" + shelfId;
+        String path = "/api/v1/inventory?shelfId=" + shelfId + "&status=STORED";
         return sendGet(path, new TypeReference<PageResponse<InboundResponse>>() {})
                 .thenApply(this::extractContent);
     }
@@ -136,7 +136,7 @@ public class HttpWmsTerminalApi implements WmsTerminalApi {
         return sendPost("/api/v1/inventory/transfer", request, true, new TypeReference<>() {});
     }
 
-    // --- Belső segédmetódusok ---
+    // --- Internal helper methods ---
 
     private <T> List<T> extractContent(PageResponse<T> page) {
         return (page == null || page.content() == null) ? List.of() : page.content();
@@ -159,12 +159,15 @@ public class HttpWmsTerminalApi implements WmsTerminalApi {
             TypeReference<T> responseType
     ) {
         try {
-            String json = (body == null) ? "" : objectMapper.writeValueAsString(body);
-            HttpRequest request = baseRequest(path, authenticated)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
-                    .build();
-            return execute(request, responseType);
+            HttpRequest.Builder builder = baseRequest(path, authenticated);
+            if (body == null) {
+                builder.POST(HttpRequest.BodyPublishers.noBody());
+            } else {
+                String json = objectMapper.writeValueAsString(body);
+                builder.header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
+            }
+            return execute(builder.build(), responseType);
         } catch (Exception e) {
             return CompletableFuture.failedFuture(
                     new ApiProblemException(0, "Kérés összeállítási hiba", e.getMessage(), "about:blank", Map.of())
@@ -180,12 +183,6 @@ public class HttpWmsTerminalApi implements WmsTerminalApi {
 
         if (authenticated && session != null) {
             session.getAuthorizationHeader().ifPresent(header -> builder.header("Authorization", header));
-            if (session.getUserId() != null) {
-                builder.header("X-User-Id", String.valueOf(session.getUserId()));
-            }
-            if (session.getRole() != null && !session.getRole().isBlank()) {
-                builder.header("X-User-Role", session.getRole());
-            }
         }
         return builder;
     }

@@ -66,12 +66,13 @@ public class ShelfSuggestionService {
                 : ShelfSuggestionEngine.DEFAULT_MAX_SUGGESTIONS;
 
         List<ShelfEntity> shelves = warehouseId != null
-                ? shelfRepository.findByZoneWarehouseId(warehouseId)
-                : shelfRepository.findAll();
+                ? shelfRepository.findActiveByZoneTypeAndWarehouseId(product.getRequiredZoneType(), warehouseId)
+                : shelfRepository.findActiveByZoneType(product.getRequiredZoneType());
 
-        Set<Long> sameProductShelfIds = inventoryItemRepository.findByLotProductId(productId)
+        Set<Long> sameProductShelfIds = inventoryItemRepository
+                .findByLotProductIdAndStatus(productId, InventoryStatus.STORED)
                 .stream()
-                .filter(item -> item.getStatus() == InventoryStatus.STORED && item.getQuantity() > 0)
+                .filter(item -> item.getQuantity() > 0)
                 .map(InventoryItemEntity::getShelf)
                 .map(ShelfEntity::getId)
                 .collect(Collectors.toSet());
@@ -81,7 +82,7 @@ public class ShelfSuggestionService {
                         shelf.getId(),
                         shelf.toShelfLoad(),
                         shelf.getZone().getZoneType(),
-                        isShelfActive(shelf),
+                        true,
                         sameProductShelfIds.contains(shelf.getId())
                 ))
                 .toList();
@@ -96,12 +97,6 @@ public class ShelfSuggestionService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
-    }
-
-    private boolean isShelfActive(ShelfEntity shelf) {
-        return shelf.isActive()
-                && shelf.getZone().isActive()
-                && shelf.getZone().getWarehouse().isActive();
     }
 
     private ShelfSuggestionResponse toResponse(ShelfSuggestion suggestion) {

@@ -13,6 +13,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import org.hibernate.Hibernate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -50,6 +51,9 @@ public class ProductEntity {
 
     @Column(name = "min_stock_level", nullable = false)
     private int minStockLevel = 0;
+
+    @Column(name = "requires_expiry", nullable = false)
+    private boolean requiresExpiry = false;
 
     @Column(nullable = false)
     private boolean active = true;
@@ -172,6 +176,14 @@ public class ProductEntity {
         this.minStockLevel = minStockLevel;
     }
 
+    public boolean isRequiresExpiry() {
+        return requiresExpiry;
+    }
+
+    public void setRequiresExpiry(boolean requiresExpiry) {
+        this.requiresExpiry = requiresExpiry;
+    }
+
     public boolean isActive() {
         return active;
     }
@@ -207,14 +219,14 @@ public class ProductEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
         ProductEntity that = (ProductEntity) o;
-        return Objects.equals(sku, that.sku);
+        return getId() != null && Objects.equals(getId(), that.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sku);
+        return Hibernate.getClass(this).hashCode();
     }
 
     @Override

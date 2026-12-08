@@ -7,6 +7,7 @@ import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.enums.MovementType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -26,6 +27,7 @@ public class AuditLogController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public PageResponse<AuditLogResponse> findMovements(
             @RequestParam(name = "movementType", required = false) MovementType movementType,
             @RequestParam(name = "productId", required = false) Long productId,
@@ -51,6 +53,7 @@ public class AuditLogController {
     }
 
     @GetMapping("/events")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public PageResponse<AuditEventResponse> findEvents(
             @RequestParam(name = "entityType", required = false) String entityType,
             @RequestParam(name = "entityId", required = false) Long entityId,

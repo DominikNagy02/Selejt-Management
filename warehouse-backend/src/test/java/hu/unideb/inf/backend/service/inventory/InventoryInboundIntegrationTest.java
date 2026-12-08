@@ -74,6 +74,7 @@ class InventoryInboundIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private Long userId;
     private WarehouseEntity warehouse;
     private ZoneEntity normalZone;
     private ZoneEntity chilledZone;
@@ -89,6 +90,7 @@ class InventoryInboundIntegrationTest {
                 "INSERT INTO users (username, password_hash, full_name, role, active, version, created_at, updated_at) "
                         + "VALUES ('inb_user', 'hash', 'Inbound Worker', 'WORKER', true, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
         );
+        userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'inb_user'", Long.class);
         warehouse = warehouseRepository.save(new WarehouseEntity("WH-INB-01", "Debrecen", "Kassai út 26.", true));
         normalZone = zoneRepository.save(new ZoneEntity(warehouse, "Z-NORM", "Normál", ZoneType.NORMAL, true));
         chilledZone = zoneRepository.save(new ZoneEntity(warehouse, "Z-CHILL", "Hűtött", ZoneType.CHILLED, true));
@@ -131,7 +133,7 @@ class InventoryInboundIntegrationTest {
     void receivePersistsMergesSameLotAndTierAndSupportsInventoryQueries() {
         InboundResponse first = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), null, " BATCH-A1 ", null, 4
-        ));
+        ), userId);
         assertNotNull(first.inventoryItemId());
         assertEquals(0, first.tierLevel());
         assertEquals("BATCH-A1", first.batchNumber());
@@ -143,7 +145,7 @@ class InventoryInboundIntegrationTest {
         LocalDate expiry = LocalDate.of(2027, 12, 31);
         InboundResponse merged = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), 0, "BATCH-A1", expiry, 6
-        ));
+        ), userId);
         assertEquals(first.inventoryItemId(), merged.inventoryItemId());
         assertEquals(10, merged.quantity());
         assertEquals(expiry, merged.expirationDate());
@@ -167,7 +169,7 @@ class InventoryInboundIntegrationTest {
     void receiveReactivatesDepletedInventoryItem() {
         InboundResponse initial = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), 1, "BATCH-DEP", LocalDate.of(2027, 6, 1), 2
-        ));
+        ), userId);
         InventoryItemEntity stored = inventoryItemRepository.findById(initial.inventoryItemId()).orElseThrow();
         Instant oldReceivedAt = Instant.parse("2025-01-01T00:00:00Z");
         stored.setStatus(InventoryStatus.DEPLETED);
@@ -183,7 +185,7 @@ class InventoryInboundIntegrationTest {
 
         InboundResponse reactivated = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), 1, "BATCH-DEP", LocalDate.of(2027, 6, 1), 3
-        ));
+        ), userId);
         assertEquals(initial.inventoryItemId(), reactivated.inventoryItemId());
         assertEquals(InventoryStatus.STORED, reactivated.status());
         assertEquals(3, reactivated.quantity());
@@ -194,13 +196,13 @@ class InventoryInboundIntegrationTest {
     void receiveRejectsOverCapacityAndRollsBackTransaction() {
         inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), 0, "BATCH-OK", null, 16
-        ));
+        ), userId);
 
         ShelfCapacityExceededException ex = assertThrows(
                 ShelfCapacityExceededException.class,
                 () -> inventoryService.receive(new InboundRequest(
                         normalProduct.getId(), normalShelf.getId(), 0, "BATCH-ROLLBACK", null, 5
-                ))
+                ), userId)
         );
         assertEquals(409, ex.getHttpStatus());
         assertEquals("S-INB-01", ex.getShelfCode());
@@ -218,22 +220,22 @@ class InventoryInboundIntegrationTest {
                 ZoneMismatchException.class,
                 () -> inventoryService.receive(new InboundRequest(
                         chilledProduct.getId(), normalShelf.getId(), 0, "BATCH-COLD", null, 2
-                ))
+                ), userId)
         );
         assertEquals(409, mismatch.getHttpStatus());
 
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.receive(new InboundRequest(
                 99999L, normalShelf.getId(), 0, "BATCH-X", null, 1
-        )));
+        ), userId));
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), 99999L, 0, "BATCH-X", null, 1
-        )));
+        ), userId));
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), 3, "BATCH-X", null, 1
-        )));
+        ), userId));
         assertThrows(ResourceNotFoundException.class, () -> inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), -1, "BATCH-X", null, 1
-        )));
+        ), userId));
     }
 
     @Test
@@ -250,7 +252,7 @@ class InventoryInboundIntegrationTest {
 
         inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), secondNormalShelf.getId(), 0, "BATCH-SUG", null, 2
-        ));
+        ), userId);
 
         List<ShelfSuggestionResponse> suggestions = shelfSuggestionService.suggest(
                 normalProduct.getId(), 2, warehouse.getId(), null
@@ -275,7 +277,7 @@ class InventoryInboundIntegrationTest {
     void receiveRejectsMergingIntoBlockedInventoryItem() {
         InboundResponse initial = inventoryService.receive(new InboundRequest(
                 normalProduct.getId(), normalShelf.getId(), 0, "BATCH-BLK", null, 3
-        ));
+        ), userId);
         InventoryItemEntity item = inventoryItemRepository.findById(initial.inventoryItemId()).orElseThrow();
         item.setStatus(InventoryStatus.BLOCKED);
         inventoryItemRepository.saveAndFlush(item);
@@ -284,12 +286,31 @@ class InventoryInboundIntegrationTest {
                 InvalidTransferException.class,
                 () -> inventoryService.receive(new InboundRequest(
                         normalProduct.getId(), normalShelf.getId(), 0, "BATCH-BLK", null, 2
-                ))
+                ), userId)
         );
         assertEquals(409, ex.getHttpStatus());
         assertEquals(3, inventoryItemRepository.findById(initial.inventoryItemId()).orElseThrow().getQuantity());
         assertEquals(0, new BigDecimal("15.000").compareTo(
                 shelfRepository.findById(normalShelf.getId()).orElseThrow().getCurrentWeightKg()
         ));
+    }
+
+    @Test
+    void receiveEnforcesExpirationDateWhenProductRequiresExpiry() {
+        chilledProduct.setRequiresExpiry(true);
+        productRepository.saveAndFlush(chilledProduct);
+
+        IllegalArgumentException missingExpiry = assertThrows(
+                IllegalArgumentException.class,
+                () -> inventoryService.receive(new InboundRequest(
+                        chilledProduct.getId(), chilledShelf.getId(), 0, "BATCH-MILK-NOEXP", null, 2
+                ), userId)
+        );
+        assertEquals(true, missingExpiry.getMessage().contains("lejárati dátum"));
+
+        InboundResponse ok = inventoryService.receive(new InboundRequest(
+                chilledProduct.getId(), chilledShelf.getId(), 0, "BATCH-MILK-EXP", LocalDate.of(2028, 6, 30), 2
+        ), userId);
+        assertEquals(2, ok.quantity());
     }
 }

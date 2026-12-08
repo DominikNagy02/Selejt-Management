@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -51,12 +52,12 @@ public class TaskExecutionPresenter {
     }
 
     public TaskExecutionPresenter(WmsTerminalApi api, ShelfScanVerifier shelfScanVerifier) {
-        this.api = api;
-        this.shelfScanVerifier = shelfScanVerifier;
+        this.api = Objects.requireNonNull(api, "api must not be null");
+        this.shelfScanVerifier = Objects.requireNonNull(shelfScanVerifier, "shelfScanVerifier must not be null");
     }
 
     public void setApi(WmsTerminalApi api) {
-        this.api = api;
+        this.api = Objects.requireNonNull(api, "api must not be null");
     }
 
     public List<TaskResponse> getTasks() {

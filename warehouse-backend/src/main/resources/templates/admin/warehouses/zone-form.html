@@ -23,6 +23,11 @@
         <div class="col-12 col-xl-8">
             <div class="card border-0 shadow-sm rounded-3 p-4">
 
+                <div th:if="${errorMessage}" class="alert alert-danger mb-4" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                    <span th:text="${errorMessage}">Üzleti hiba</span>
+                </div>
+
                 <div th:if="${#fields.hasErrors('${zoneRequest.*}')}" class="alert alert-danger mb-4" role="alert">
                     <div class="d-flex align-items-center">
                         <i class="bi bi-exclamation-triangle-fill fs-5 me-2"></i>

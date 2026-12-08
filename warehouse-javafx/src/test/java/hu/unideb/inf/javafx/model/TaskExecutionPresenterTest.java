@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -42,6 +43,13 @@ class TaskExecutionPresenterTest {
     @BeforeEach
     void setUp() {
         presenter = new TaskExecutionPresenter(new MockWmsTerminalApi());
+    }
+
+    @Test
+    void rejectsNullApiInConstructorAndSetter() {
+        assertThrows(NullPointerException.class, () -> new TaskExecutionPresenter(null));
+        assertThrows(NullPointerException.class, () -> new TaskExecutionPresenter(mockApi, null));
+        assertThrows(NullPointerException.class, () -> presenter.setApi(null));
     }
 
     @Test
@@ -106,33 +114,36 @@ class TaskExecutionPresenterTest {
 
     @Test
     void fullAcceptAndCompleteLifecycleSucceedsWithValidation() {
-        // Nincs kijelölt feladat
+        // No task selected
         assertFalse(presenter.acceptSelectedTask().join().success());
         assertFalse(presenter.completeSelectedTask("S-04-12", "25", null).join().success());
 
         presenter.loadTasks().join();
 
-        // PENDING állapotú feladat még nem zárható le
+        // PENDING task cannot be completed yet
         var prematureComplete = presenter.completeSelectedTask("S-04-12", "25", null).join();
         assertFalse(prematureComplete.success());
         assertTrue(prematureComplete.message().contains("IN_PROGRESS"));
 
-        // Elfogadás (PENDING -> IN_PROGRESS)
+        // Accept (PENDING -> IN_PROGRESS)
         var accepted = presenter.acceptSelectedTask().join();
         assertTrue(accepted.success());
         assertEquals(TaskStatus.IN_PROGRESS, accepted.task().status());
         assertEquals(TaskStatus.IN_PROGRESS, presenter.getSelectedTask().status());
 
-        // Már elfogadott feladat nem fogadható el újra
+        // Already accepted task cannot be accepted again
         assertFalse(presenter.acceptSelectedTask().join().success());
 
-        // Validációs hibák lezáráskor
+        // Validation errors on completion
         assertFalse(presenter.completeSelectedTask(null, "25", null).join().success());
         assertFalse(presenter.completeSelectedTask("   ", "25", null).join().success());
 
+        // Shelf mismatch delegated to ShelfScanVerifier
         var mismatch = presenter.completeSelectedTask("S-99-99", "25", null).join();
         assertFalse(mismatch.success());
         assertTrue(mismatch.message().contains("Hibás polc"));
+        assertTrue(mismatch.message().contains("S-04-12"));
+        assertTrue(mismatch.message().contains("S-99-99"));
 
         assertFalse(presenter.completeSelectedTask("S-04-12", null, null).join().success());
         assertFalse(presenter.completeSelectedTask("S-04-12", "0", null).join().success());
@@ -143,7 +154,7 @@ class TaskExecutionPresenterTest {
         assertFalse(overQty.success());
         assertTrue(overQty.message().contains("25 db"));
 
-        // Sikeres lezárás kisbetűs polckóddal és részkiszedéssel (20 <= 25)
+        // Successful completion with lowercase shelf code and partial quantity (20 <= 25)
         var completed = presenter.completeSelectedTask("  s-04-12 ", "20", "  Rendben  ").join();
         assertTrue(completed.success());
         assertNotNull(completed.task());
@@ -155,14 +166,14 @@ class TaskExecutionPresenterTest {
     void completeNormalizesRequestAndHandlesApiAndNetworkErrors() {
         presenter.setApi(mockApi);
 
-        // Betöltési hiba (hálózat)
+        // Network failure while loading tasks
         when(mockApi.fetchMyTasks())
                 .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Connection refused")));
         var loadErr = presenter.loadTasks().join();
         assertFalse(loadErr.success());
         assertTrue(loadErr.message().contains("Szerver nem érhető el"));
 
-        // Elfogadás 409 konfliktus
+        // 409 conflict while accepting task
         TaskResponse pending = task(10L, TaskType.PICKING, TaskStatus.PENDING, "S-01-01", null, 5, List.of());
         presenter.selectTask(pending);
         when(mockApi.acceptTask(10L)).thenReturn(CompletableFuture.failedFuture(new ApiProblemException(
@@ -172,7 +183,7 @@ class TaskExecutionPresenterTest {
         assertFalse(acceptErr.success());
         assertTrue(acceptErr.message().contains("409"));
 
-        // Lezárás sikeres hívás üres note -> null ellenőrzéssel
+        // Successful completion with blank note normalized to null
         TaskResponse inProgress = task(10L, TaskType.PICKING, TaskStatus.IN_PROGRESS, "S-01-01", null, 5, List.of());
         TaskResponse completedResp = task(10L, TaskType.PICKING, TaskStatus.COMPLETED, "S-01-01", null, 5, List.of());
         presenter.selectTask(inProgress);
@@ -188,7 +199,15 @@ class TaskExecutionPresenterTest {
         assertEquals(5, captor.getValue().completedQuantity());
         assertNull(captor.getValue().note());
 
-        // Lezárás egyéb API hiba (503)
+        // Task without expected shelf code skips shelf comparison and completes cleanly
+        TaskResponse noExpectedShelf = task(11L, TaskType.PICKING, TaskStatus.IN_PROGRESS, null, null, 5, List.of());
+        TaskResponse noShelfCompleted = task(11L, TaskType.PICKING, TaskStatus.COMPLETED, null, null, 5, List.of());
+        presenter.selectTask(noExpectedShelf);
+        when(mockApi.completeTask(eq(11L), any(TaskCompleteRequest.class)))
+                .thenReturn(CompletableFuture.completedFuture(noShelfCompleted));
+        assertTrue(presenter.completeSelectedTask("S-ANY-01", "5", null).join().success());
+
+        // Non-409 API error (503) during completion
         presenter.selectTask(inProgress);
         when(mockApi.completeTask(anyLong(), any(TaskCompleteRequest.class)))
                 .thenReturn(CompletableFuture.failedFuture(new ApiProblemException(

@@ -36,7 +36,14 @@
                     <div class="text-secondary" style="font-size: 0.75rem;" th:text="${currentUserRole ?: 'Diszpécser'}">Diszpécser</div>
                 </div>
             </div>
-            <a th:href="@{/logout}" class="text-secondary hover-white"><i class="bi bi-box-arrow-right fs-5"></i></a>
+            <form th:action="@{/logout}" method="post" class="d-inline">
+                <button type="submit"
+                        class="btn btn-link p-0 text-secondary border-0 bg-transparent"
+                        title="Kijelentkezés"
+                        aria-label="Kijelentkezés">
+                    <i class="bi bi-box-arrow-right fs-5"></i>
+                </button>
+            </form>
         </div>
     </div>
 </aside>

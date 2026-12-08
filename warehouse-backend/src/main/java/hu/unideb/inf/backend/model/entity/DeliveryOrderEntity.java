@@ -14,6 +14,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import org.hibernate.Hibernate;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -180,14 +181,14 @@ public class DeliveryOrderEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
         DeliveryOrderEntity that = (DeliveryOrderEntity) o;
-        return Objects.equals(doNumber, that.doNumber);
+        return getId() != null && Objects.equals(getId(), that.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(doNumber);
+        return Hibernate.getClass(this).hashCode();
     }
 
     @Override

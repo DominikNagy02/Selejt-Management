@@ -13,6 +13,8 @@ import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.core.exception.DuplicateResourceException;
+import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -413,5 +415,146 @@ class AdminWarehouseControllerTest {
                 .andExpect(flash().attribute("successMessage", "Polc sikeresen aktiválva!"));
 
         verify(adminViewFacade, times(2)).toggleShelfActive(1L);
+    }
+
+    @Test
+    @DisplayName("Edit GET endpoints and shelf POST update should redirect with flash errorMessage on ResourceNotFoundException")
+    void editEndpoints_whenNotFound_shouldRedirectWithFlashError() throws Exception {
+        ResourceNotFoundException whNotFound = ResourceNotFoundException.of("Warehouse", 99L);
+        ResourceNotFoundException zoneNotFound = ResourceNotFoundException.of("Zone", 99L);
+        ResourceNotFoundException shelfNotFound = ResourceNotFoundException.of("Shelf", 99L);
+
+        given(adminViewFacade.getWarehouseById(99L)).willThrow(whNotFound);
+        given(adminViewFacade.getZoneById(99L)).willThrow(zoneNotFound);
+        given(adminViewFacade.getShelfById(99L)).willThrow(shelfNotFound);
+
+        mockMvc.perform(get("/admin/warehouses/99/edit"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/warehouses"))
+                .andExpect(flash().attribute("errorMessage", whNotFound.getMessage()));
+
+        mockMvc.perform(get("/admin/warehouses/zones/99/edit"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/warehouses"))
+                .andExpect(flash().attribute("errorMessage", zoneNotFound.getMessage()));
+
+        mockMvc.perform(get("/admin/warehouses/shelves/99/edit"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/warehouses"))
+                .andExpect(flash().attribute("errorMessage", shelfNotFound.getMessage()));
+
+        mockMvc.perform(post("/admin/warehouses/shelves/99")
+                        .param("zoneId", "1")
+                        .param("code", "A-99-1")
+                        .param("storageType", "RACK")
+                        .param("maxTiers", "3")
+                        .param("maxWeightKg", "500.000")
+                        .param("maxVolumeM3", "2.000000")
+                        .param("active", "true"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/warehouses"))
+                .andExpect(flash().attribute("errorMessage", shelfNotFound.getMessage()));
+    }
+
+    @Test
+    @DisplayName("Create, update, and toggle endpoints should display errorMessage on business exceptions")
+    void businessErrors_shouldReturnFormOrFlashError() throws Exception {
+        given(adminViewFacade.createWarehouse(any(WarehouseRequest.class)))
+                .willThrow(new DuplicateResourceException("Warehouse", "code", "WH-DEB-01"));
+        given(adminViewFacade.updateWarehouse(eq(1L), any(WarehouseRequest.class)))
+                .willThrow(new IllegalArgumentException("Raktár hiba"));
+        given(adminViewFacade.toggleWarehouseActive(1L))
+                .willThrow(new IllegalArgumentException("Nem inaktiválható raktár"));
+
+        given(adminViewFacade.createZone(any(ZoneRequest.class)))
+                .willThrow(new DuplicateResourceException("Zone", "code", "Z-NORM-A"));
+        given(adminViewFacade.updateZone(eq(1L), any(ZoneRequest.class)))
+                .willThrow(new IllegalArgumentException("Zóna hiba"));
+        given(adminViewFacade.toggleZoneActive(1L))
+                .willThrow(new IllegalArgumentException("Nem inaktiválható zóna"));
+
+        given(adminViewFacade.createShelf(any(ShelfRequest.class)))
+                .willThrow(new DuplicateResourceException("Shelf", "code", "A-01-1"));
+        given(adminViewFacade.updateShelf(eq(1L), any(ShelfRequest.class)))
+                .willThrow(new IllegalArgumentException("Polc hiba"));
+        given(adminViewFacade.toggleShelfActive(1L))
+                .willThrow(new IllegalArgumentException("Nem inaktiválható polc"));
+
+        mockMvc.perform(post("/admin/warehouses")
+                        .param("code", "WH-DEB-01")
+                        .param("name", "Duplikált")
+                        .param("address", "Cím")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/warehouses/warehouse-form"))
+                .andExpect(model().attributeExists("errorMessage"));
+
+        mockMvc.perform(post("/admin/warehouses/1")
+                        .param("code", "WH-DEB-01")
+                        .param("name", "Módosított")
+                        .param("address", "Cím")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/warehouses/warehouse-form"))
+                .andExpect(model().attribute("errorMessage", "Raktár hiba"));
+
+        mockMvc.perform(post("/admin/warehouses/1/toggle"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/warehouses"))
+                .andExpect(flash().attribute("errorMessage", "Nem inaktiválható raktár"));
+
+        mockMvc.perform(post("/admin/warehouses/zones")
+                        .param("warehouseId", "1")
+                        .param("code", "Z-NORM-A")
+                        .param("name", "Duplikált Zóna")
+                        .param("zoneType", "NORMAL")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/warehouses/zone-form"))
+                .andExpect(model().attributeExists("errorMessage"));
+
+        mockMvc.perform(post("/admin/warehouses/zones/1")
+                        .param("warehouseId", "1")
+                        .param("code", "Z-NORM-A")
+                        .param("name", "Zóna")
+                        .param("zoneType", "NORMAL")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/warehouses/zone-form"))
+                .andExpect(model().attribute("errorMessage", "Zóna hiba"));
+
+        mockMvc.perform(post("/admin/warehouses/zones/1/toggle"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/warehouses"))
+                .andExpect(flash().attribute("errorMessage", "Nem inaktiválható zóna"));
+
+        mockMvc.perform(post("/admin/warehouses/shelves")
+                        .param("zoneId", "1")
+                        .param("code", "A-01-1")
+                        .param("storageType", "RACK")
+                        .param("maxTiers", "3")
+                        .param("maxWeightKg", "1000.000")
+                        .param("maxVolumeM3", "3.000000")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/warehouses/shelf-form"))
+                .andExpect(model().attributeExists("errorMessage"));
+
+        mockMvc.perform(post("/admin/warehouses/shelves/1")
+                        .param("zoneId", "1")
+                        .param("code", "A-01-1")
+                        .param("storageType", "RACK")
+                        .param("maxTiers", "4")
+                        .param("maxWeightKg", "1200.000")
+                        .param("maxVolumeM3", "3.500000")
+                        .param("active", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/warehouses/shelf-form"))
+                .andExpect(model().attribute("errorMessage", "Polc hiba"));
+
+        mockMvc.perform(post("/admin/warehouses/shelves/1/toggle"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/warehouses"))
+                .andExpect(flash().attribute("errorMessage", "Nem inaktiválható polc"));
     }
 }

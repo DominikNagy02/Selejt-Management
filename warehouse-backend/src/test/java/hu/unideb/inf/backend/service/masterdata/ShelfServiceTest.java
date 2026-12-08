@@ -9,6 +9,7 @@ import hu.unideb.inf.backend.model.entity.ZoneEntity;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ShelfRequest;
 import hu.unideb.inf.core.dto.ShelfResponse;
@@ -38,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -55,11 +58,21 @@ class ShelfServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private AuthenticatedUserProvider authenticatedUserProvider;
+
     private ShelfService shelfService;
 
     @BeforeEach
     void setUp() {
-        shelfService = new ShelfService(shelfRepository, zoneRepository, inventoryItemRepository, auditService);
+        lenient().when(authenticatedUserProvider.findCurrentUserId()).thenReturn(Optional.of(42L));
+        shelfService = new ShelfService(
+                shelfRepository,
+                zoneRepository,
+                inventoryItemRepository,
+                auditService,
+                authenticatedUserProvider
+        );
     }
 
     @Test
@@ -124,6 +137,7 @@ class ShelfServiceTest {
         assertEquals(100L, created.id());
         assertEquals("S-01-01", created.code());
         assertTrue(created.active());
+        verify(auditService).recordEvent("SHELF", 100L, "CREATED", "code=S-01-01", 42L);
 
         when(shelfRepository.existsByCode("S-01-02")).thenReturn(false);
         ShelfResponse inactive = shelfService.create(new ShelfRequest(

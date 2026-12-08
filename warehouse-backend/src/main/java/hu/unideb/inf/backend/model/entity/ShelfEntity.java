@@ -16,6 +16,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import org.hibernate.Hibernate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -93,6 +94,9 @@ public class ShelfEntity {
         Instant now = Instant.now();
         this.createdAt = now;
         this.updatedAt = now;
+        if (this.storageType == null) {
+            this.storageType = StorageType.RACK;
+        }
         if (this.currentWeightKg == null) {
             this.currentWeightKg = BigDecimal.ZERO;
         }
@@ -213,14 +217,14 @@ public class ShelfEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
         ShelfEntity that = (ShelfEntity) o;
-        return Objects.equals(code, that.code);
+        return getId() != null && Objects.equals(getId(), that.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(code);
+        return Hibernate.getClass(this).hashCode();
     }
 
     @Override

@@ -46,14 +46,19 @@ import hu.unideb.inf.core.exception.ReservationConflictException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.ZoneMismatchException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -63,6 +68,14 @@ import java.util.Objects;
 public class TaskService {
 
     private static final String RESOURCE_TYPE = "Task";
+    private static final Sort MY_TASKS_DEFAULT_SORT = Sort.by(
+            Sort.Order.asc("priority"),
+            Sort.Order.asc("createdAt")
+    );
+    private static final List<TaskStatus> OPEN_TASK_STATUSES = List.of(
+            TaskStatus.PENDING,
+            TaskStatus.IN_PROGRESS
+    );
 
     private final TaskRepository taskRepository;
     private final TaskLineRepository taskLineRepository;
@@ -130,38 +143,67 @@ public class TaskService {
             Long assignedTo,
             Pageable pageable
     ) {
-        if (status == null && taskType == null && deliveryOrderId == null && assignedTo == null
-                && pageable != null && pageable.isPaged()) {
-            Page<TaskEntity> page = taskRepository.findAll(pageable);
+        Specification<TaskEntity> spec = buildTaskSpecification(status, taskType, deliveryOrderId, assignedTo);
+        if (pageable != null && pageable.isPaged()) {
+            Page<TaskEntity> page = taskRepository.findAll(spec, pageable);
+            Map<Long, List<TaskLineEntity>> linesByTaskId = loadLinesByTaskId(page.getContent());
             Map<Long, String> usernames = loadTaskUsernames(page.getContent());
-            return PageMapper.fromPage(page.map(task -> toResponse(task, usernames)));
+            return PageMapper.fromPage(page.map(task -> toResponse(
+                    task,
+                    linesByTaskId.getOrDefault(task.getId(), List.of()),
+                    usernames
+            )));
         }
 
-        List<TaskEntity> filtered = taskRepository.findAll().stream()
-                .filter(task -> status == null || task.getStatus() == status)
-                .filter(task -> taskType == null || task.getTaskType() == taskType)
-                .filter(task -> deliveryOrderId == null
-                        || (task.getDeliveryOrder() != null
-                        && task.getDeliveryOrder().getId().equals(deliveryOrderId)))
-                .filter(task -> assignedTo == null || Objects.equals(task.getAssignedTo(), assignedTo))
-                .toList();
-        Map<Long, String> usernames = loadTaskUsernames(filtered);
-        List<TaskResponse> items = filtered.stream()
-                .map(task -> toResponse(task, usernames))
+        List<TaskEntity> tasks = taskRepository.findAll(spec);
+        Map<Long, List<TaskLineEntity>> linesByTaskId = loadLinesByTaskId(tasks);
+        Map<Long, String> usernames = loadTaskUsernames(tasks);
+        List<TaskResponse> items = tasks.stream()
+                .map(task -> toResponse(
+                        task,
+                        linesByTaskId.getOrDefault(task.getId(), List.of()),
+                        usernames
+                ))
                 .toList();
         return PageMapper.paginate(items, pageable);
     }
 
     public PageResponse<TaskResponse> findMyTasks(Long workerId, TaskStatus status, Pageable pageable) {
         Objects.requireNonNull(workerId, "workerId must not be null");
-        List<TaskEntity> filtered = taskRepository.findByAssignedToOrderByPriorityAscCreatedAtAsc(workerId).stream()
-                .filter(task -> status != null
-                        ? task.getStatus() == status
-                        : (task.getStatus() == TaskStatus.PENDING || task.getStatus() == TaskStatus.IN_PROGRESS))
-                .toList();
-        Map<Long, String> usernames = loadTaskUsernames(filtered);
-        List<TaskResponse> items = filtered.stream()
-                .map(task -> toResponse(task, usernames))
+        Specification<TaskEntity> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("assignedTo"), workerId));
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            } else {
+                predicates.add(root.get("status").in(OPEN_TASK_STATUSES));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+
+        if (pageable != null && pageable.isPaged()) {
+            Pageable effective = pageable.getSort().isSorted()
+                    ? pageable
+                    : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), MY_TASKS_DEFAULT_SORT);
+            Page<TaskEntity> page = taskRepository.findAll(spec, effective);
+            Map<Long, List<TaskLineEntity>> linesByTaskId = loadLinesByTaskId(page.getContent());
+            Map<Long, String> usernames = loadTaskUsernames(page.getContent());
+            return PageMapper.fromPage(page.map(task -> toResponse(
+                    task,
+                    linesByTaskId.getOrDefault(task.getId(), List.of()),
+                    usernames
+            )));
+        }
+
+        List<TaskEntity> tasks = taskRepository.findAll(spec, MY_TASKS_DEFAULT_SORT);
+        Map<Long, List<TaskLineEntity>> linesByTaskId = loadLinesByTaskId(tasks);
+        Map<Long, String> usernames = loadTaskUsernames(tasks);
+        List<TaskResponse> items = tasks.stream()
+                .map(task -> toResponse(
+                        task,
+                        linesByTaskId.getOrDefault(task.getId(), List.of()),
+                        usernames
+                ))
                 .toList();
         return PageMapper.paginate(items, pageable);
     }
@@ -623,12 +665,12 @@ public class TaskService {
             );
             boolean allPicking = active.stream()
                     .allMatch(res -> res.getReservationType() == ReservationType.PICKING);
-            boolean hasOtherOpenTransfer = taskRepository.findByTaskType(TaskType.TRANSFER).stream()
-                    .filter(t -> t.getStatus() == TaskStatus.PENDING || t.getStatus() == TaskStatus.IN_PROGRESS)
-                    .filter(t -> !Objects.equals(t.getId(), savedLine.getTask().getId()))
-                    .flatMap(t -> t.getLines().stream())
-                    .anyMatch(l -> l.getSourceItem() != null
-                            && sourceItem.getId().equals(l.getSourceItem().getId()));
+            boolean hasOtherOpenTransfer = taskLineRepository.existsOpenTaskLineForSourceItem(
+                    TaskType.TRANSFER,
+                    OPEN_TASK_STATUSES,
+                    savedLine.getTask().getId(),
+                    sourceItem.getId()
+            );
             if (!allPicking || hasOtherOpenTransfer) {
                 throw new ReservationConflictException(
                         sourceItem.getId(),
@@ -804,24 +846,24 @@ public class TaskService {
 
     protected TaskEntity getTaskOrThrow(Long id) {
         Objects.requireNonNull(id, "id must not be null");
-        return taskRepository.findById(id)
+        return taskRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> ResourceNotFoundException.of(RESOURCE_TYPE, id));
     }
 
     TaskResponse toResponse(TaskEntity task) {
-        return toResponse(task, loadTaskUsernames(List.of(task)));
+        return toResponse(task, task.getLines(), loadTaskUsernames(List.of(task)));
     }
 
-    private TaskResponse toResponse(TaskEntity task, Map<Long, String> usernames) {
-        List<TaskLineResponse> lineResponses = task.getLines().stream()
+    private TaskResponse toResponse(TaskEntity task, List<TaskLineEntity> lines, Map<Long, String> usernames) {
+        List<TaskLineResponse> lineResponses = lines.stream()
                 .map(this::toLineResponse)
                 .toList();
-        TaskLineEntity firstLine = task.getLines().isEmpty() ? null : task.getLines().get(0);
+        TaskLineEntity firstLine = lines.isEmpty() ? null : lines.get(0);
         ProductEntity product = firstLine != null ? firstLine.getLot().getProduct() : null;
         InventoryItemEntity sourceItem = firstLine != null ? firstLine.getSourceItem() : null;
         ShelfEntity sourceShelf = firstLine != null ? firstLine.getSourceShelf() : null;
         ShelfEntity targetShelf = firstLine != null ? firstLine.getTargetShelf() : null;
-        int totalQuantity = task.getLines().stream().mapToInt(TaskLineEntity::getQuantity).sum();
+        int totalQuantity = lines.stream().mapToInt(TaskLineEntity::getQuantity).sum();
         DeliveryOrderEntity order = task.getDeliveryOrder();
 
         return new TaskResponse(
@@ -852,6 +894,42 @@ public class TaskService {
                 task.getCompletedAt(),
                 resolveUpdatedAt(task)
         );
+    }
+
+    private Specification<TaskEntity> buildTaskSpecification(
+            TaskStatus status,
+            TaskType taskType,
+            Long deliveryOrderId,
+            Long assignedTo
+    ) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (taskType != null) {
+                predicates.add(cb.equal(root.get("taskType"), taskType));
+            }
+            if (deliveryOrderId != null) {
+                predicates.add(cb.equal(root.get("deliveryOrder").get("id"), deliveryOrderId));
+            }
+            if (assignedTo != null) {
+                predicates.add(cb.equal(root.get("assignedTo"), assignedTo));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private Map<Long, List<TaskLineEntity>> loadLinesByTaskId(List<TaskEntity> tasks) {
+        if (tasks.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> taskIds = tasks.stream().map(TaskEntity::getId).toList();
+        Map<Long, List<TaskLineEntity>> grouped = new HashMap<>();
+        for (TaskLineEntity line : taskLineRepository.findByTaskIdInOrderByTaskIdAscLineNoAsc(taskIds)) {
+            grouped.computeIfAbsent(line.getTask().getId(), key -> new ArrayList<>()).add(line);
+        }
+        return grouped;
     }
 
     private Instant resolveUpdatedAt(TaskEntity task) {

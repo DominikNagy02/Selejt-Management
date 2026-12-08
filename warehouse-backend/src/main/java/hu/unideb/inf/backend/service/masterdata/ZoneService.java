@@ -9,6 +9,7 @@ import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.ZoneRequest;
@@ -37,13 +38,15 @@ public class ZoneService {
     private final ShelfRepository shelfRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final AuditService auditService;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
 
     public ZoneService(
             ZoneRepository zoneRepository,
             WarehouseRepository warehouseRepository,
             ShelfRepository shelfRepository,
             InventoryItemRepository inventoryItemRepository,
-            AuditService auditService
+            AuditService auditService,
+            AuthenticatedUserProvider authenticatedUserProvider
     ) {
         this.zoneRepository = Objects.requireNonNull(
                 zoneRepository,
@@ -62,6 +65,10 @@ public class ZoneService {
                 "inventoryItemRepository must not be null"
         );
         this.auditService = Objects.requireNonNull(auditService, "auditService must not be null");
+        this.authenticatedUserProvider = Objects.requireNonNull(
+                authenticatedUserProvider,
+                "authenticatedUserProvider must not be null"
+        );
     }
 
     public PageResponse<ZoneResponse> findAll(
@@ -116,7 +123,7 @@ public class ZoneService {
                 active
         );
         ZoneEntity saved = zoneRepository.save(entity);
-        auditService.recordEvent("ZONE", saved.getId(), "CREATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("ZONE", saved.getId(), "CREATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -145,7 +152,7 @@ public class ZoneService {
             entity.setActive(request.active());
         }
         ZoneEntity saved = zoneRepository.save(entity);
-        auditService.recordEvent("ZONE", saved.getId(), "UPDATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("ZONE", saved.getId(), "UPDATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -154,8 +161,12 @@ public class ZoneService {
         ZoneEntity entity = getZoneOrThrow(id);
         entity.setActive(false);
         ZoneEntity saved = zoneRepository.save(entity);
-        auditService.recordEvent("ZONE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), null);
+        auditService.recordEvent("ZONE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
+    }
+
+    private Long currentActorId() {
+        return authenticatedUserProvider.findCurrentUserId().orElse(null);
     }
 
     private void validateLiveStockZoneType(ZoneEntity zone, ZoneType newZoneType) {

@@ -5,10 +5,10 @@ import hu.unideb.inf.javafx.input.ShortcutRouter;
 import hu.unideb.inf.javafx.service.TerminalSession;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.StackPane;
-import javafx.scene.control.Button;
 
 import java.util.function.Consumer;
 
@@ -53,6 +53,7 @@ public class TerminalShellController {
             logoutButton.setText(authenticated ? "F12 Kijelentkezés" : "F12 Kilépés");
         }
     }
+
     public void setDemoMode(boolean demoMode) {
         if (modeLabel == null) {
             return;

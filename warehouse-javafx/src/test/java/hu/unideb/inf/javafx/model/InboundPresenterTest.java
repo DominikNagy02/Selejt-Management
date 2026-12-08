@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -52,7 +53,13 @@ class InboundPresenterTest {
     }
 
     @Test
-    void lookupProductValidatesInputAndLoadsProduct() {
+    void rejectsNullApiInConstructorAndSetter() {
+        assertThrows(NullPointerException.class, () -> new InboundPresenter(null));
+        assertThrows(NullPointerException.class, () -> presenter.setApi(null));
+    }
+
+    @Test
+    void lookupProductValidatesInputLoadsProductAndClearsStaleSelectionOnFailure() {
         assertFalse(presenter.lookupProduct(null).join().success());
         assertFalse(presenter.lookupProduct("   ").join().success());
         assertNull(presenter.getSelectedProduct());
@@ -66,6 +73,18 @@ class InboundPresenterTest {
         assertNotNull(found.product());
         assertEquals(1L, presenter.getSelectedProduct().id());
 
+        // Subsequent failed lookup must clear the previously selected product
+        var failedAfterSuccess = presenter.lookupProduct("9999999999999").join();
+        assertFalse(failedAfterSuccess.success());
+        assertNull(presenter.getSelectedProduct());
+
+        // Subsequent blank lookup must also clear the previously selected product
+        assertTrue(presenter.lookupProduct("5991234567890").join().success());
+        assertNotNull(presenter.getSelectedProduct());
+        assertFalse(presenter.lookupProduct("   ").join().success());
+        assertNull(presenter.getSelectedProduct());
+
+        assertTrue(presenter.lookupProduct("5991234567890").join().success());
         presenter.clearSelection();
         assertNull(presenter.getSelectedProduct());
     }
@@ -109,17 +128,56 @@ class InboundPresenterTest {
         assertFalse(presenter.submitInbound(sampleShelf, "0", null, null, "10").join().success());
         assertFalse(presenter.submitInbound(sampleShelf, "0", "   ", null, "10").join().success());
 
-        // Üres polcszint alapértelmezetten 0-ra esik vissza
+        // Blank tier defaults to 0
         var created = presenter.submitInbound(sampleShelf, "", "BATCH-2026-01", null, "20").join();
         assertTrue(created.success());
         assertNotNull(created.response());
         assertEquals(0, created.response().tierLevel());
         assertEquals(20, created.response().quantity());
 
-        // 409 kapacitáshiba a MockWmsTerminalApi-tól (>100 db)
+        // 409 capacity conflict from MockWmsTerminalApi (>100 units)
         var conflict = presenter.submitInbound(sampleShelf, "1", "BATCH-BIG", null, "150").join();
         assertFalse(conflict.success());
-        assertTrue(conflict.message().contains("409"));
+        assertTrue(conflict.message().startsWith("Kapacitás hiba (409): "));
+    }
+
+    @Test
+    void formatErrorDistinguishes409ConflictTypes() {
+        Instant now = Instant.now();
+        ProductResponse product = new ProductResponse(
+                1L, "SKU-1", "599", "Teszt", "", BigDecimal.ONE, BigDecimal.ONE,
+                false, ZoneType.CHILLED, 1, true, now, now
+        );
+        presenter.setApi(mockApi);
+        when(mockApi.findProductByBarcode("599"))
+                .thenReturn(CompletableFuture.completedFuture(product));
+        presenter.lookupProduct("599").join();
+
+        when(mockApi.submitInbound(any(InboundRequest.class)))
+                .thenReturn(CompletableFuture.failedFuture(new ApiProblemException(
+                        409, "Zone Type Mismatch", "Hűtött zóna szükséges.",
+                        "https://smartwms.hu/errors/zone-mismatch", Map.of()
+                )));
+        var zoneErr = presenter.submitInbound(sampleShelf, "0", "B1", null, "10").join();
+        assertFalse(zoneErr.success());
+        assertEquals("Zóna hiba (409): Hűtött zóna szükséges.", zoneErr.message());
+
+        when(mockApi.submitInbound(any(InboundRequest.class)))
+                .thenReturn(CompletableFuture.failedFuture(new ApiProblemException(
+                        409, "Optimistic Lock Conflict", "Az erőforrás módosult.",
+                        "https://smartwms.hu/errors/optimistic-lock-conflict", Map.of()
+                )));
+        var genericConflict = presenter.submitInbound(sampleShelf, "0", "B1", null, "10").join();
+        assertFalse(genericConflict.success());
+        assertEquals("Ütközés (409): Az erőforrás módosult.", genericConflict.message());
+
+        when(mockApi.submitInbound(any(InboundRequest.class)))
+                .thenReturn(CompletableFuture.failedFuture(new ApiProblemException(
+                        409, "Conflict", "Ismeretlen ütközés.", null, Map.of()
+                )));
+        var nullTypeConflict = presenter.submitInbound(sampleShelf, "0", "B1", null, "10").join();
+        assertFalse(nullTypeConflict.success());
+        assertEquals("Ütközés (409): Ismeretlen ütközés.", nullTypeConflict.message());
     }
 
     @Test

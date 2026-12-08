@@ -18,12 +18,14 @@ import hu.unideb.inf.backend.repository.StockReservationRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.security.JwtTokenService;
 import hu.unideb.inf.backend.service.inventory.InventoryService;
 import hu.unideb.inf.backend.service.reservation.StockReservationService;
 import hu.unideb.inf.core.dto.InboundRequest;
 import hu.unideb.inf.core.dto.InboundResponse;
 import hu.unideb.inf.core.enums.DeliveryOrderStatus;
 import hu.unideb.inf.core.enums.ReservationStatus;
+import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.ZoneType;
@@ -33,9 +35,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -54,7 +56,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = "wms.scheduling.enabled=false")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@WithMockUser(roles = "ADMIN")
 class TaskLifecycleIntegrationTest {
 
     @Autowired
@@ -62,6 +63,9 @@ class TaskLifecycleIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JwtTokenService jwtTokenService;
 
     @Autowired
     private InventoryService inventoryService;
@@ -102,6 +106,9 @@ class TaskLifecycleIntegrationTest {
     private Long dispatcherId;
     private Long workerOneId;
     private Long workerTwoId;
+    private String dispatcherBearer;
+    private String workerOneBearer;
+    private String workerTwoBearer;
     private ShelfEntity sourceShelf;
     private ProductEntity product;
 
@@ -123,6 +130,9 @@ class TaskLifecycleIntegrationTest {
         dispatcherId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'f9_e2e_disp'", Long.class);
         workerOneId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'f9_e2e_w1'", Long.class);
         workerTwoId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'f9_e2e_w2'", Long.class);
+        dispatcherBearer = "Bearer " + jwtTokenService.generateToken("f9_e2e_disp", Role.DISPATCHER);
+        workerOneBearer = "Bearer " + jwtTokenService.generateToken("f9_e2e_w1", Role.WORKER);
+        workerTwoBearer = "Bearer " + jwtTokenService.generateToken("f9_e2e_w2", Role.WORKER);
 
         WarehouseEntity wh = warehouseRepository.save(new WarehouseEntity("WH-LC-01", "Debrecen", "Cím", true));
         ZoneEntity zone = zoneRepository.save(new ZoneEntity(wh, "Z-LC-N", "Normál", ZoneType.NORMAL, true));
@@ -160,7 +170,7 @@ class TaskLifecycleIntegrationTest {
     void pickingTaskLifecyclePendingToInProgressToCompletedViaRest() throws Exception {
         InboundResponse stock = inventoryService.receive(new InboundRequest(
                 product.getId(), sourceShelf.getId(), 0, "BATCH-LC-E2E", LocalDate.of(2027, 12, 31), 10
-        ));
+        ), workerOneId);
 
         Long orderId = createDeliveryOrder("DO-LC-001", 4);
         Long taskId = createPickingTask(orderId, 4, workerOneId);
@@ -172,21 +182,20 @@ class TaskLifecycleIntegrationTest {
         assertEquals(DeliveryOrderStatus.IN_PICKING, deliveryOrderRepository.findById(orderId).orElseThrow().getStatus());
 
         mockMvc.perform(get("/api/v1/tasks/my-tasks")
-                        .header("X-User-Id", workerOneId))
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(taskId))
                 .andExpect(jsonPath("$.content[0].status").value("PENDING"));
 
         mockMvc.perform(post("/api/v1/tasks/{id}/accept", taskId)
-                        .header("X-User-Id", workerOneId))
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.assignedToId").value(workerOneId))
                 .andExpect(jsonPath("$.startedAt").isNotEmpty());
 
         mockMvc.perform(post("/api/v1/tasks/{id}/complete", taskId)
-                        .header("X-User-Id", workerOneId)
-                        .header("X-User-Role", "WORKER")
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"scannedShelfCode":"S-LC-01","completedQuantity":4,"note":"Kigyűjtve"}
@@ -212,8 +221,7 @@ class TaskLifecycleIntegrationTest {
 
         // Completed task cannot transition again
         mockMvc.perform(post("/api/v1/tasks/{id}/cancel", taskId)
-                        .header("X-User-Id", dispatcherId)
-                        .header("X-User-Role", "DISPATCHER"))
+                        .header(HttpHeaders.AUTHORIZATION, dispatcherBearer))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-task-state"));
     }
@@ -222,22 +230,21 @@ class TaskLifecycleIntegrationTest {
     void wrongShelfCodeAndForeignWorkerAreRejectedWithoutModifyingStock() throws Exception {
         InboundResponse stock = inventoryService.receive(new InboundRequest(
                 product.getId(), sourceShelf.getId(), 0, "BATCH-LC-ERR", LocalDate.of(2027, 12, 31), 10
-        ));
+        ), workerOneId);
 
         Long orderId = createDeliveryOrder("DO-LC-002", 3);
         Long taskId = createPickingTask(orderId, 3, workerOneId);
 
         // Foreign worker cannot accept task assigned to workerOneId
         mockMvc.perform(post("/api/v1/tasks/{id}/accept", taskId)
-                        .header("X-User-Id", workerTwoId))
+                        .header(HttpHeaders.AUTHORIZATION, workerTwoBearer))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden-operation"));
         assertEquals(TaskStatus.PENDING, taskRepository.findById(taskId).orElseThrow().getStatus());
 
         // Assigned worker cannot cancel while PENDING
         mockMvc.perform(post("/api/v1/tasks/{id}/cancel", taskId)
-                        .header("X-User-Id", workerOneId)
-                        .header("X-User-Role", "WORKER")
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Még nem kezdtem el"}
@@ -247,14 +254,13 @@ class TaskLifecycleIntegrationTest {
 
         // Assigned worker accepts task -> IN_PROGRESS
         mockMvc.perform(post("/api/v1/tasks/{id}/accept", taskId)
-                        .header("X-User-Id", workerOneId))
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
 
         // Foreign worker cannot complete or cancel IN_PROGRESS task
         mockMvc.perform(post("/api/v1/tasks/{id}/complete", taskId)
-                        .header("X-User-Id", workerTwoId)
-                        .header("X-User-Role", "WORKER")
+                        .header(HttpHeaders.AUTHORIZATION, workerTwoBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"scannedShelfCode":"S-LC-01","completedQuantity":3}
@@ -263,8 +269,7 @@ class TaskLifecycleIntegrationTest {
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/forbidden-operation"));
 
         mockMvc.perform(post("/api/v1/tasks/{id}/cancel", taskId)
-                        .header("X-User-Id", workerTwoId)
-                        .header("X-User-Role", "WORKER")
+                        .header(HttpHeaders.AUTHORIZATION, workerTwoBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Idegen kísérlet"}
@@ -274,8 +279,7 @@ class TaskLifecycleIntegrationTest {
 
         // Wrong shelf barcode is rejected with 400 and leaves stock/reservation untouched
         mockMvc.perform(post("/api/v1/tasks/{id}/complete", taskId)
-                        .header("X-User-Id", workerOneId)
-                        .header("X-User-Role", "WORKER")
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"scannedShelfCode":"S-WRONG-99","completedQuantity":3}
@@ -285,8 +289,7 @@ class TaskLifecycleIntegrationTest {
 
         // Worker cancel without reason is rejected with 400
         mockMvc.perform(post("/api/v1/tasks/{id}/cancel", taskId)
-                        .header("X-User-Id", workerOneId)
-                        .header("X-User-Role", "WORKER"))
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
@@ -306,19 +309,18 @@ class TaskLifecycleIntegrationTest {
     void cancellingTaskAndDeliveryOrderRestoresAvailableStock() throws Exception {
         InboundResponse stock = inventoryService.receive(new InboundRequest(
                 product.getId(), sourceShelf.getId(), 0, "BATCH-LC-CANCEL", LocalDate.of(2027, 12, 31), 10
-        ));
+        ), workerOneId);
 
         Long firstOrderId = createDeliveryOrder("DO-LC-003", 4);
         Long firstTaskId = createPickingTask(firstOrderId, 4, workerOneId);
         assertEquals(6, stockReservationService.availableQuantityForProduct(product.getId(), null));
 
         mockMvc.perform(post("/api/v1/tasks/{id}/accept", firstTaskId)
-                        .header("X-User-Id", workerOneId))
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/tasks/{id}/cancel", firstTaskId)
-                        .header("X-User-Id", workerOneId)
-                        .header("X-User-Role", "WORKER")
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Sérült csomagolás"}
@@ -343,7 +345,7 @@ class TaskLifecycleIntegrationTest {
 
         // Cancelling the delivery order via REST releases reservations and cancels its open task
         mockMvc.perform(post("/api/v1/delivery-orders/{id}/cancel", secondOrderId)
-                        .header("X-User-Id", dispatcherId)
+                        .header(HttpHeaders.AUTHORIZATION, dispatcherBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"reason":"Vevői lemondás"}
@@ -385,7 +387,7 @@ class TaskLifecycleIntegrationTest {
                 }
                 """.formatted(doNumber, product.getId(), quantity);
         MvcResult result = mockMvc.perform(post("/api/v1/delivery-orders")
-                        .header("X-User-Id", dispatcherId)
+                        .header(HttpHeaders.AUTHORIZATION, dispatcherBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isCreated())
@@ -406,7 +408,7 @@ class TaskLifecycleIntegrationTest {
                 }
                 """.formatted(product.getId(), quantity, orderId, assignedField);
         MvcResult result = mockMvc.perform(post("/api/v1/tasks")
-                        .header("X-User-Id", dispatcherId)
+                        .header(HttpHeaders.AUTHORIZATION, dispatcherBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isCreated())

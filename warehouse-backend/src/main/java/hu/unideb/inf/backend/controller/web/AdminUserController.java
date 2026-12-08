@@ -61,13 +61,17 @@ public class AdminUserController {
 
     @PostMapping("/{id}/toggle")
     public String toggleUserActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
-        UserResponse updated = adminViewFacade.toggleUserActive(id);
-        redirectAttributes.addFlashAttribute(
-                "successMessage",
-                updated.active()
-                        ? "Felhasználói fiók sikeresen aktiválva: " + updated.username()
-                        : "Felhasználói fiók sikeresen inaktiválva: " + updated.username()
-        );
+        try {
+            UserResponse updated = adminViewFacade.toggleUserActive(id);
+            redirectAttributes.addFlashAttribute(
+                    "successMessage",
+                    updated.active()
+                            ? "Felhasználói fiók sikeresen aktiválva: " + updated.username()
+                            : "Felhasználói fiók sikeresen inaktiválva: " + updated.username()
+            );
+        } catch (IllegalArgumentException | WmsBusinessException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
         return "redirect:/admin/users";
     }
 

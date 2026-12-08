@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BarcodeScannerBufferTest {
@@ -24,6 +25,27 @@ class BarcodeScannerBufferTest {
     }
 
     @Test
+    void rejectsNullClockInConstructor() {
+        assertThrows(NullPointerException.class, () -> new BarcodeScannerBuffer(null));
+        assertThrows(NullPointerException.class, () -> new BarcodeScannerBuffer(clock, null));
+        assertThrows(IllegalArgumentException.class, () -> new BarcodeScannerBuffer(clock, Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new BarcodeScannerBuffer(clock, Duration.ofMillis(-5)));
+    }
+
+    @Test
+    void customMaxKeystrokeGapEnforcesTighterThreshold() {
+        BarcodeScannerBuffer tight = new BarcodeScannerBuffer(clock, Duration.ofMillis(40));
+        tight.onCharacter('S');
+        clock.advance(Duration.ofMillis(50));
+        for (char c : "ABC".toCharArray()) {
+            tight.onCharacter(c);
+            clock.advance(Duration.ofMillis(20));
+        }
+
+        assertEquals(Optional.of("ABC"), tight.onEnter());
+    }
+
+    @Test
     void fastKeystrokesFollowedByEnterReturnBarcodeAndClearBuffer() {
         for (char c : "S-04-12".toCharArray()) {
             scanner.onCharacter(c);
@@ -32,6 +54,22 @@ class BarcodeScannerBufferTest {
 
         assertEquals(Optional.of("S-04-12"), scanner.onEnter());
         assertTrue(scanner.onEnter().isEmpty());
+    }
+
+    @Test
+    void controlCharactersAreFilteredOutOfBuffer() {
+        scanner.onCharacter('\t');
+        scanner.onCharacter('\r');
+        scanner.onCharacter('\n');
+        assertTrue(scanner.onEnter().isEmpty());
+
+        for (char c : "S-\t04\r-12\n".toCharArray()) {
+            scanner.onCharacter(c);
+            clock.advance(Duration.ofMillis(10));
+        }
+        scanner.onCharacter('\u001B');
+
+        assertEquals(Optional.of("S-04-12"), scanner.onEnter());
     }
 
     @Test

@@ -9,6 +9,7 @@ import hu.unideb.inf.backend.model.entity.ZoneEntity;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ProductRequest;
 import hu.unideb.inf.core.dto.ProductResponse;
@@ -39,6 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -56,15 +59,20 @@ class ProductServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private AuthenticatedUserProvider authenticatedUserProvider;
+
     private ProductService productService;
 
     @BeforeEach
     void setUp() {
+        lenient().when(authenticatedUserProvider.findCurrentUserId()).thenReturn(Optional.of(42L));
         productService = new ProductService(
                 productRepository,
                 inventoryItemRepository,
                 shelfRepository,
-                auditService
+                auditService,
+                authenticatedUserProvider
         );
     }
 
@@ -128,7 +136,9 @@ class ProductServiceTest {
         assertEquals("5990001", created.barcode());
         assertNull(created.description());
         assertEquals(ZoneType.NORMAL, created.requiredZoneType());
+        assertFalse(created.requiresExpiry());
         assertTrue(created.active());
+        verify(auditService).recordEvent("PRODUCT", 10L, "CREATED", "sku=SKU-01", 42L);
 
         when(productRepository.existsBySku("SKU-02")).thenReturn(false);
         when(productRepository.existsByBarcode("5990002")).thenReturn(false);
@@ -139,6 +149,7 @@ class ProductServiceTest {
         ));
         assertEquals("Leírás", chilledInactive.description());
         assertEquals(ZoneType.CHILLED, chilledInactive.requiredZoneType());
+        assertTrue(chilledInactive.requiresExpiry());
         assertFalse(chilledInactive.active());
 
         when(productRepository.existsBySku("SKU-01")).thenReturn(true);

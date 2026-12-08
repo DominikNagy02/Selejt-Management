@@ -1,13 +1,5 @@
 package hu.unideb.inf.javafx;
 
-import javafx.application.Platform;
-import javafx.scene.layout.Region;
-import javafx.geometry.Insets;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.layout.VBox;
-import javafx.stage.Modality;
-import javafx.stage.StageStyle;
 import hu.unideb.inf.javafx.controller.InboundController;
 import hu.unideb.inf.javafx.controller.LoginController;
 import hu.unideb.inf.javafx.controller.TaskExecutionController;
@@ -23,25 +15,40 @@ import hu.unideb.inf.javafx.service.MockWmsTerminalApi;
 import hu.unideb.inf.javafx.service.TerminalSession;
 import hu.unideb.inf.javafx.service.WmsTerminalApi;
 import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.event.EventTarget;
 import javafx.fxml.FXMLLoader;
+import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBase;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextInputControl;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
 
 public class TerminalApplication extends Application {
 
-    private static final String DEMO_BARCODE = "5991234567890";
+    private static final String DEMO_BARCODE = "5991000000011";
+    private static final Duration HID_SCANNER_MAX_GAP = Duration.ofMillis(45);
 
     private final TerminalSession session = new TerminalSession();
     private final MockWmsTerminalApi mockApi = new MockWmsTerminalApi();
     private final HttpWmsTerminalApi httpApi = new HttpWmsTerminalApi(session);
-    private final BarcodeScannerBuffer scannerBuffer = new BarcodeScannerBuffer();
+    private final BarcodeScannerBuffer scannerBuffer =
+            new BarcodeScannerBuffer(Clock.systemUTC(), HID_SCANNER_MAX_GAP);
 
-    private boolean demoMode = true;
+    private boolean demoMode = false;
     private InboundController activeInboundController;
     private TaskExecutionController activeTaskController;
     private TransferController activeTransferController;
@@ -97,7 +104,11 @@ public class TerminalApplication extends Application {
                         activeTaskController.triggerComplete();
                     }
                 }
-                case SIMULATE_SCAN -> triggerSimulatedScan(shell);
+                case SIMULATE_SCAN -> {
+                    if (requireAuth(shell, "A szkenner szimulációhoz előbb jelentkezz be!")) {
+                        triggerSimulatedScan(shell);
+                    }
+                }
                 case CANCEL -> handleEscape(shell);
                 case LOGOUT -> {
                     if (!session.isAuthenticated()) {
@@ -112,7 +123,7 @@ public class TerminalApplication extends Application {
                     showLoginSafe(shell);
                 }
                 case CONFIRM -> {
-                    // A fókuszált mező / gomb onAction eseménye kezeli
+                    // Handled locally by focused controls and dialogs.
                 }
                 case TOGGLE_DEMO_MODE -> shell.setStatusMessage(
                         session.isAuthenticated()
@@ -124,6 +135,10 @@ public class TerminalApplication extends Application {
         });
 
         scene.addEventFilter(KeyEvent.KEY_TYPED, event -> {
+            if (!shouldCaptureGlobalScan(event.getTarget())) {
+                scannerBuffer.reset();
+                return;
+            }
             String character = event.getCharacter();
             if (character != null && character.length() == 1) {
                 char ch = character.charAt(0);
@@ -135,10 +150,17 @@ public class TerminalApplication extends Application {
 
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() == KeyCode.ENTER) {
-                var scanned = scannerBuffer.onEnter();
-                if (scanned.isPresent() && session.isAuthenticated()) {
-                    event.consume();
-                    dispatchScannedCode(scanned.get(), shell);
+                if (shouldCaptureGlobalScan(event.getTarget())) {
+                    var scanned = scannerBuffer.onEnter();
+                    if (scanned.isPresent()) {
+                        event.consume();
+                        dispatchScannedCode(scanned.get(), shell);
+                        return;
+                    }
+                } else {
+                    scannerBuffer.reset();
+                }
+                if (event.getTarget() instanceof TextInputControl || event.getTarget() instanceof ButtonBase) {
                     return;
                 }
             }
@@ -148,6 +170,15 @@ public class TerminalApplication extends Application {
         stage.setTitle("Smart WMS Terminál");
         stage.setScene(scene);
         stage.show();
+    }
+
+    private boolean shouldCaptureGlobalScan(EventTarget target) {
+        if (!session.isAuthenticated()) {
+            return false;
+        }
+        // Do not intercept typing or ENTER inside text inputs (e.g. batch, reason, note, quantity fields);
+        // dedicated barcode/shelf fields already submit via their own onAction handler on ENTER.
+        return !(target instanceof TextInputControl);
     }
 
     private void triggerSimulatedScan(TerminalShellController shell) {
@@ -337,7 +368,7 @@ public class TerminalApplication extends Application {
             F7   – Kijelölt feladat elfogadása
             F8   – Vonalkód / polc szkenner szimuláció
             F9   – Kijelölt feladat lezárása
-            F12  – Kijelentkezés
+            F12  – Kijelentkezés / Kilépés
             ESC  – Aktív űrlap mezőinek törlése""");
             shortcuts.setWrapText(true);
             shortcuts.setMinHeight(Region.USE_PREF_SIZE);
@@ -365,7 +396,6 @@ public class TerminalApplication extends Application {
 
             dialog.setScene(helpScene);
             this.helpDialog = dialog;
-
         }
 
         helpDialog.show();

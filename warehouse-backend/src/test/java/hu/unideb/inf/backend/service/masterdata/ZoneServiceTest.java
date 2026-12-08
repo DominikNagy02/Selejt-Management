@@ -10,6 +10,7 @@ import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
+import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.ZoneRequest;
 import hu.unideb.inf.core.dto.ZoneResponse;
@@ -38,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,16 +61,21 @@ class ZoneServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private AuthenticatedUserProvider authenticatedUserProvider;
+
     private ZoneService zoneService;
 
     @BeforeEach
     void setUp() {
+        lenient().when(authenticatedUserProvider.findCurrentUserId()).thenReturn(Optional.of(42L));
         zoneService = new ZoneService(
                 zoneRepository,
                 warehouseRepository,
                 shelfRepository,
                 inventoryItemRepository,
-                auditService
+                auditService,
+                authenticatedUserProvider
         );
     }
 
@@ -125,6 +133,7 @@ class ZoneServiceTest {
         assertEquals("Z-A", created.code());
         assertEquals("Normál", created.name());
         assertTrue(created.active());
+        verify(auditService).recordEvent("ZONE", 20L, "CREATED", "code=Z-A", 42L);
 
         when(zoneRepository.existsByWarehouseIdAndCode(1L, "Z-B")).thenReturn(false);
         ZoneResponse createdInactive = zoneService.create(

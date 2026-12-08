@@ -16,11 +16,12 @@ import java.util.function.Consumer;
 
 public class TransferController {
 
-    private static final String DEMO_SOURCE_SHELF = "S-04-12";
-    private static final String DEMO_TARGET_SHELF = "S-02-05";
+    private static final String DEMO_SOURCE_SHELF = "S-NORM-01";
+    private static final String DEMO_TARGET_SHELF = "S-NORM-02";
 
     private TransferPresenter presenter;
     private Consumer<String> statusUpdater;
+    private boolean busy;
 
     @FXML
     private TextField sourceShelfField;
@@ -102,7 +103,7 @@ public class TransferController {
     }
 
     public void handleScannedShelf(String shelfCode) {
-        if (presenter == null || shelfCode == null || shelfCode.isBlank()) {
+        if (presenter == null || busy || shelfCode == null || shelfCode.isBlank()) {
             return;
         }
         if (presenter.getSourceShelf() == null) {
@@ -115,12 +116,15 @@ public class TransferController {
     }
 
     public void triggerReset() {
+        if (busy) {
+            return;
+        }
         onResetForm();
     }
 
     @FXML
     protected void onLoadSourceShelf() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -147,7 +151,7 @@ public class TransferController {
 
     @FXML
     protected void onLoadTargetShelf() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -171,7 +175,7 @@ public class TransferController {
 
     @FXML
     protected void onSubmitTransfer() {
-        if (presenter == null) {
+        if (presenter == null || busy) {
             return;
         }
         hideFeedback();
@@ -183,21 +187,58 @@ public class TransferController {
                         reasonField.getText()
                 )
                 .thenAccept(outcome -> Platform.runLater(() -> {
-                    setBusy(false);
-                    showFeedback(outcome.success(), outcome.message());
-                    updateStatus(outcome.message());
-                    if (outcome.success()) {
-                        reasonField.clear();
-                        quantityField.clear();
-                        targetTierField.setText("0");
+                    if (!outcome.success()) {
+                        setBusy(false);
+                        showFeedback(false, outcome.message());
+                        updateStatus(outcome.message());
+                        return;
+                    }
+
+                    String successMessage = outcome.message();
+                    reasonField.clear();
+                    quantityField.clear();
+                    targetTierField.setText("0");
+                    showFeedback(true, successMessage);
+                    updateStatus(successMessage);
+
+                    ShelfResponse currentSource = presenter.getSourceShelf();
+                    if (currentSource != null && currentSource.code() != null) {
+                        refreshSourceShelfAfterTransfer(currentSource.code(), successMessage);
+                    } else {
+                        setBusy(false);
                         sourceShelfField.selectAll();
                         sourceShelfField.requestFocus();
                     }
                 }));
     }
 
+    private void refreshSourceShelfAfterTransfer(String shelfCode, String transferMessage) {
+        presenter.loadSourceShelf(shelfCode)
+                .thenAccept(reloadOutcome -> Platform.runLater(() -> {
+                    setBusy(false);
+                    sourceItemsListView.getItems().setAll(reloadOutcome.items());
+                    if (reloadOutcome.success()) {
+                        sourceShelfInfoLabel.setText(formatShelfInfo("Forrás", reloadOutcome.shelf()));
+                        if (!reloadOutcome.items().isEmpty()) {
+                            sourceItemsListView.getSelectionModel().selectFirst();
+                        }
+                        showFeedback(true, transferMessage);
+                        updateStatus(transferMessage);
+                    } else {
+                        sourceShelfInfoLabel.setText("Nincs betöltött forráspolc.");
+                        showFeedback(false, reloadOutcome.message());
+                        updateStatus(reloadOutcome.message());
+                    }
+                    sourceShelfField.selectAll();
+                    sourceShelfField.requestFocus();
+                }));
+    }
+
     @FXML
     protected void onResetForm() {
+        if (busy) {
+            return;
+        }
         if (presenter != null) {
             presenter.clearAll();
         }
@@ -231,6 +272,7 @@ public class TransferController {
     }
 
     private void setBusy(boolean busy) {
+        this.busy = busy;
         loadSourceButton.setDisable(busy);
         loadTargetButton.setDisable(busy);
         submitButton.setDisable(busy);
