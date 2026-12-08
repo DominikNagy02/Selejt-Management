@@ -38,7 +38,7 @@ class CoreEnumAndDtoTest {
         }
     }
 
-    private static void assertRecordBasics(Object same1, Object same2, Object different) {
+    private static void assertRecordBasics(Record same1, Record same2, Record different) {
         assertEquals(same1, same1);
         assertEquals(same1, same2);
         assertEquals(same1.hashCode(), same2.hashCode());
@@ -46,6 +46,15 @@ class CoreEnumAndDtoTest {
         assertNotEquals(same1, null);
         assertNotEquals(same1, "other-type");
         assertNotNull(same1.toString());
+        for (var component : same1.getClass().getRecordComponents()) {
+            try {
+                Object value1 = component.getAccessor().invoke(same1);
+                Object value2 = component.getAccessor().invoke(same2);
+                assertEquals(value1, value2);
+            } catch (ReflectiveOperationException ex) {
+                throw new AssertionError("Failed to invoke accessor " + component.getName(), ex);
+            }
+        }
     }
 
     @Test

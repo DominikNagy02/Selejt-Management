@@ -49,9 +49,9 @@ public class DemoAdminViewFacade implements AdminViewFacade {
     private final Clock clock;
 
     private final List<ZoneLoadDto> zoneLoads = List.of(
-            new ZoneLoadDto("A-Zóna (Száraz raktár - Normál)", 4500, 6000, 75, false, "bg-primary", "text-muted"),
-            new ZoneLoadDto("B-Zóna (Hűtött raktár)", 1920, 2000, 96, true, "bg-danger", "text-danger fw-bold"),
-            new ZoneLoadDto("C-Zóna (Veszélyes anyagok)", 320, 1500, 21, false, "bg-success", "text-muted")
+            new ZoneLoadDto("A-Zóna (Száraz raktár - Normál)", new BigDecimal("4500.000"), new BigDecimal("6000.000"), 75, false, "bg-primary", "text-muted"),
+            new ZoneLoadDto("B-Zóna (Hűtött raktár)", new BigDecimal("1920.000"), new BigDecimal("2000.000"), 96, true, "bg-danger", "text-danger fw-bold"),
+            new ZoneLoadDto("C-Zóna (Veszélyes anyagok)", new BigDecimal("320.000"), new BigDecimal("1500.000"), 21, false, "bg-success", "text-muted")
     );
 
     private final List<StockAlertDto> stockAlerts = List.of(

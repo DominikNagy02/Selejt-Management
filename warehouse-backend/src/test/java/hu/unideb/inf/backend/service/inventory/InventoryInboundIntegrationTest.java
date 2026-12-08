@@ -294,4 +294,23 @@ class InventoryInboundIntegrationTest {
                 shelfRepository.findById(normalShelf.getId()).orElseThrow().getCurrentWeightKg()
         ));
     }
+
+    @Test
+    void receiveEnforcesExpirationDateWhenProductRequiresExpiry() {
+        chilledProduct.setRequiresExpiry(true);
+        productRepository.saveAndFlush(chilledProduct);
+
+        IllegalArgumentException missingExpiry = assertThrows(
+                IllegalArgumentException.class,
+                () -> inventoryService.receive(new InboundRequest(
+                        chilledProduct.getId(), chilledShelf.getId(), 0, "BATCH-MILK-NOEXP", null, 2
+                ), userId)
+        );
+        assertEquals(true, missingExpiry.getMessage().contains("lejárati dátum"));
+
+        InboundResponse ok = inventoryService.receive(new InboundRequest(
+                chilledProduct.getId(), chilledShelf.getId(), 0, "BATCH-MILK-EXP", LocalDate.of(2028, 6, 30), 2
+        ), userId);
+        assertEquals(2, ok.quantity());
+    }
 }

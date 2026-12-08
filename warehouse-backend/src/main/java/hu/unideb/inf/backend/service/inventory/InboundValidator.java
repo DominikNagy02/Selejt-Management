@@ -48,6 +48,12 @@ public class InboundValidator {
                 .filter(ProductEntity::isActive)
                 .orElseThrow(() -> ResourceNotFoundException.of("Product", request.productId()));
 
+        if (product.isRequiresExpiry() && request.expirationDate() == null) {
+            throw new IllegalArgumentException(
+                    "A termékhez (" + product.getSku() + ") kötelező a lejárati dátum megadása."
+            );
+        }
+
         ShelfEntity shelf = shelfRepository.findById(request.shelfId())
                 .filter(this::isShelfActive)
                 .orElseThrow(() -> ResourceNotFoundException.of("Shelf", request.shelfId()));

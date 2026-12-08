@@ -128,7 +128,7 @@ class UserRepositoryTest {
                 .load();
 
         var result = flyway.migrate();
-        assertEquals(6, result.migrationsExecuted);
+        assertEquals(7, result.migrationsExecuted);
 
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(10);
         try (Connection conn = DriverManager.getConnection(url, "sa", "");

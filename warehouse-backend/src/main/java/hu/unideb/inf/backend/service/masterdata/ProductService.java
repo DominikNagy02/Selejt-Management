@@ -143,6 +143,7 @@ public class ProductService {
                 request.minStockLevel(),
                 active
         );
+        entity.setRequiresExpiry(request.requiresExpiry());
         ProductEntity saved = productRepository.save(entity);
         auditService.recordEvent("PRODUCT", saved.getId(), "CREATED", "sku=" + saved.getSku(), currentActorId());
         return toResponse(saved);
@@ -174,6 +175,7 @@ public class ProductService {
         entity.setUnitVolumeM3(request.unitVolumeM3());
         entity.setRequiredZoneType(newZoneType);
         entity.setMinStockLevel(request.minStockLevel());
+        entity.setRequiresExpiry(request.requiresExpiry());
         if (request.active() != null) {
             entity.setActive(request.active());
         }
@@ -305,7 +307,7 @@ public class ProductService {
                 entity.getDescription(),
                 entity.getUnitWeightKg(),
                 entity.getUnitVolumeM3(),
-                false,
+                entity.isRequiresExpiry(),
                 entity.getRequiredZoneType(),
                 entity.getMinStockLevel(),
                 entity.isActive(),

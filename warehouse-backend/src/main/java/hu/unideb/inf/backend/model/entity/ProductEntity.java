@@ -52,6 +52,9 @@ public class ProductEntity {
     @Column(name = "min_stock_level", nullable = false)
     private int minStockLevel = 0;
 
+    @Column(name = "requires_expiry", nullable = false)
+    private boolean requiresExpiry = false;
+
     @Column(nullable = false)
     private boolean active = true;
 
@@ -171,6 +174,14 @@ public class ProductEntity {
 
     public void setMinStockLevel(int minStockLevel) {
         this.minStockLevel = minStockLevel;
+    }
+
+    public boolean isRequiresExpiry() {
+        return requiresExpiry;
+    }
+
+    public void setRequiresExpiry(boolean requiresExpiry) {
+        this.requiresExpiry = requiresExpiry;
     }
 
     public boolean isActive() {

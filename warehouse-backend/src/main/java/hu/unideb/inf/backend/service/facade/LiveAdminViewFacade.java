@@ -186,8 +186,8 @@ public class LiveAdminViewFacade implements AdminViewFacade {
             String textClass = critical ? "text-danger fw-bold" : "text-muted";
             result.add(new ZoneLoadDto(
                     zone.name() + " (" + zone.code() + ")",
-                    currentWeight.doubleValue(),
-                    maxWeight.doubleValue(),
+                    currentWeight,
+                    maxWeight,
                     percentage,
                     critical,
                     barClass,

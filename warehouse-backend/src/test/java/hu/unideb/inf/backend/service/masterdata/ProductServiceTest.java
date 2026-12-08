@@ -136,6 +136,7 @@ class ProductServiceTest {
         assertEquals("5990001", created.barcode());
         assertNull(created.description());
         assertEquals(ZoneType.NORMAL, created.requiredZoneType());
+        assertFalse(created.requiresExpiry());
         assertTrue(created.active());
         verify(auditService).recordEvent("PRODUCT", 10L, "CREATED", "sku=SKU-01", 42L);
 
@@ -148,6 +149,7 @@ class ProductServiceTest {
         ));
         assertEquals("Leírás", chilledInactive.description());
         assertEquals(ZoneType.CHILLED, chilledInactive.requiredZoneType());
+        assertTrue(chilledInactive.requiresExpiry());
         assertFalse(chilledInactive.active());
 
         when(productRepository.existsBySku("SKU-01")).thenReturn(true);

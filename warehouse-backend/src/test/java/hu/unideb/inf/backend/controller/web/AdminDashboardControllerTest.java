@@ -15,6 +15,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
@@ -46,8 +47,8 @@ class AdminDashboardControllerTest {
         given(adminViewFacade.getCurrentUserRole()).willReturn("Diszpécser");
 
         List<ZoneLoadDto> zoneLoads = List.of(
-                new ZoneLoadDto("A-Zóna (Száraz raktár - Normál)", 4500, 6000, 75, false, "bg-primary", "text-muted"),
-                new ZoneLoadDto("B-Zóna (Hűtött raktár)", 1920, 2000, 96, true, "bg-danger", "text-danger fw-bold")
+                new ZoneLoadDto("A-Zóna (Száraz raktár - Normál)", new BigDecimal("4500"), new BigDecimal("6000"), 75, false, "bg-primary", "text-muted"),
+                new ZoneLoadDto("B-Zóna (Hűtött raktár)", new BigDecimal("1920"), new BigDecimal("2000"), 96, true, "bg-danger", "text-danger fw-bold")
         );
         given(adminViewFacade.getZoneLoads()).willReturn(zoneLoads);
 
