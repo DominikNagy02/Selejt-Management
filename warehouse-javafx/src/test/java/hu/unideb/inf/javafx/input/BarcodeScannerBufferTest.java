@@ -27,6 +27,22 @@ class BarcodeScannerBufferTest {
     @Test
     void rejectsNullClockInConstructor() {
         assertThrows(NullPointerException.class, () -> new BarcodeScannerBuffer(null));
+        assertThrows(NullPointerException.class, () -> new BarcodeScannerBuffer(clock, null));
+        assertThrows(IllegalArgumentException.class, () -> new BarcodeScannerBuffer(clock, Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new BarcodeScannerBuffer(clock, Duration.ofMillis(-5)));
+    }
+
+    @Test
+    void customMaxKeystrokeGapEnforcesTighterThreshold() {
+        BarcodeScannerBuffer tight = new BarcodeScannerBuffer(clock, Duration.ofMillis(40));
+        tight.onCharacter('S');
+        clock.advance(Duration.ofMillis(50));
+        for (char c : "ABC".toCharArray()) {
+            tight.onCharacter(c);
+            clock.advance(Duration.ofMillis(20));
+        }
+
+        assertEquals(Optional.of("ABC"), tight.onEnter());
     }
 
     @Test

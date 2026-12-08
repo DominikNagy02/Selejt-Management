@@ -88,20 +88,55 @@ public class TaskExecutionController {
         onRefreshTasks();
     }
 
-    public void handleSimulatedShelfScan() {
-        if (presenter == null || busy) {
+    public String getExpectedShelfCode() {
+        if (presenter == null) {
+            return null;
+        }
+        return presenter.expectedShelfCode(presenter.getSelectedTask());
+    }
+
+    public void handleScannedShelf(String shelfCode) {
+        if (presenter == null || busy || scannedShelfField.isDisable()) {
             return;
         }
-        TaskResponse selected = presenter.getSelectedTask();
-        String expected = presenter.expectedShelfCode(selected);
-        if (expected == null) {
-            showFeedback(false, "Nincs elvárt polckód a kijelölt feladathoz.");
+        if (shelfCode == null || shelfCode.isBlank()) {
+            showFeedback(false, "Nincs beolvasott polckód.");
             return;
         }
-        scannedShelfField.setText(expected);
-        showFeedback(true, "Polc szimulálva: " + expected);
-        updateStatus("Beolvasott polc: " + expected);
-        completedQuantityField.requestFocus();
+        scannedShelfField.setText(shelfCode.trim());
+        showFeedback(true, "Polc beolvasva: " + shelfCode.trim());
+        updateStatus("Beolvasott polc: " + shelfCode.trim());
+        if (!completedQuantityField.isDisable()) {
+            completedQuantityField.requestFocus();
+            completedQuantityField.selectAll();
+        }
+    }
+
+    public void triggerRefresh() {
+        if (!refreshButton.isDisable()) {
+            onRefreshTasks();
+        }
+    }
+
+    public void triggerAccept() {
+        if (!acceptButton.isDisable()) {
+            onAcceptTask();
+        }
+    }
+
+    public void triggerComplete() {
+        if (!completeButton.isDisable()) {
+            onCompleteTask();
+        }
+    }
+
+    public void triggerCancelInputs() {
+        if (busy) {
+            return;
+        }
+        scannedShelfField.clear();
+        noteField.clear();
+        hideFeedback();
     }
 
     @FXML

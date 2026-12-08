@@ -5,6 +5,7 @@ import hu.unideb.inf.javafx.controller.LoginController;
 import hu.unideb.inf.javafx.controller.TaskExecutionController;
 import hu.unideb.inf.javafx.controller.TerminalShellController;
 import hu.unideb.inf.javafx.controller.TransferController;
+import hu.unideb.inf.javafx.input.BarcodeScannerBuffer;
 import hu.unideb.inf.javafx.model.InboundPresenter;
 import hu.unideb.inf.javafx.model.LoginPresenter;
 import hu.unideb.inf.javafx.model.TaskExecutionPresenter;
@@ -14,27 +15,44 @@ import hu.unideb.inf.javafx.service.MockWmsTerminalApi;
 import hu.unideb.inf.javafx.service.TerminalSession;
 import hu.unideb.inf.javafx.service.WmsTerminalApi;
 import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.event.EventTarget;
 import javafx.fxml.FXMLLoader;
+import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBase;
+import javafx.scene.control.Label;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
 
 public class TerminalApplication extends Application {
 
     private static final String DEMO_BARCODE = "5991000000011";
+    private static final Duration HID_SCANNER_MAX_GAP = Duration.ofMillis(45);
 
     private final TerminalSession session = new TerminalSession();
     private final MockWmsTerminalApi mockApi = new MockWmsTerminalApi();
     private final HttpWmsTerminalApi httpApi = new HttpWmsTerminalApi(session);
+    private final BarcodeScannerBuffer scannerBuffer =
+            new BarcodeScannerBuffer(Clock.systemUTC(), HID_SCANNER_MAX_GAP);
+
     private boolean demoMode = false;
     private InboundController activeInboundController;
     private TaskExecutionController activeTaskController;
     private TransferController activeTransferController;
+    private Stage helpDialog;
 
     @Override
     public void start(Stage stage) throws IOException {
@@ -50,65 +68,101 @@ public class TerminalApplication extends Application {
 
         shell.setActionHandler(action -> {
             switch (action) {
-                case HELP -> shell.setStatusMessage(
-                        "Gyorsbillentyűk: F2 Bevételezés | F3 Feladatok | F4 Áthelyezés | F8 Szimuláció | F12 Kilépés"
-                );
+                case HELP -> toggleHelpDialog(stage);
                 case OPEN_INBOUND -> {
-                    if (!session.isAuthenticated()) {
-                        shell.setStatusMessage("A bevételezéshez előbb jelentkezz be!");
-                        return;
+                    if (requireAuth(shell, "A bevételezéshez előbb jelentkezz be!")) {
+                        openInboundSafe(shell);
                     }
-                    openInboundSafe(shell);
                 }
                 case OPEN_TASKS -> {
-                    if (!session.isAuthenticated()) {
-                        shell.setStatusMessage("A feladatokhoz előbb jelentkezz be!");
-                        return;
+                    if (requireAuth(shell, "A feladatokhoz előbb jelentkezz be!")) {
+                        openTasksSafe(shell);
                     }
-                    openTasksSafe(shell);
                 }
                 case OPEN_TRANSFER -> {
-                    if (!session.isAuthenticated()) {
-                        shell.setStatusMessage("Az áthelyezéshez előbb jelentkezz be!");
-                        return;
+                    if (requireAuth(shell, "Az áthelyezéshez előbb jelentkezz be!")) {
+                        openTransferSafe(shell);
                     }
-                    openTransferSafe(shell);
+                }
+                case REFRESH -> {
+                    if (activeTaskController != null) {
+                        activeTaskController.triggerRefresh();
+                    }
+                }
+                case SUGGEST_SHELF -> {
+                    if (activeInboundController != null) {
+                        activeInboundController.triggerSuggestShelves();
+                    }
+                }
+                case ACCEPT_TASK -> {
+                    if (activeTaskController != null) {
+                        activeTaskController.triggerAccept();
+                    }
+                }
+                case COMPLETE_TASK -> {
+                    if (activeTaskController != null) {
+                        activeTaskController.triggerComplete();
+                    }
                 }
                 case SIMULATE_SCAN -> {
-                    if (!session.isAuthenticated()) {
-                        shell.setStatusMessage("A szkenner szimulációhoz előbb jelentkezz be!");
-                        return;
-                    }
-                    if (activeInboundController != null) {
-                        activeInboundController.handleSimulatedScan(DEMO_BARCODE);
-                    } else if (activeTaskController != null) {
-                        activeTaskController.handleSimulatedShelfScan();
-                    } else if (activeTransferController != null) {
-                        activeTransferController.handleSimulatedScan();
-                    } else {
-                        shell.setStatusMessage("Szkenner szimuláció csak aktív műveleti képernyőn elérhető.");
+                    if (requireAuth(shell, "A szkenner szimulációhoz előbb jelentkezz be!")) {
+                        triggerSimulatedScan(shell);
                     }
                 }
+                case CANCEL -> handleEscape(shell);
                 case LOGOUT -> {
+                    if (!session.isAuthenticated()) {
+                        Platform.exit();
+                        return;
+                    }
+                    scannerBuffer.reset();
                     session.clear();
                     clearActiveViews();
                     shell.updateSession(session);
                     shell.setStatusMessage("Kijelentkezve");
                     showLoginSafe(shell);
                 }
-                case CONFIRM, CANCEL -> {
+                case CONFIRM -> {
                     // Handled locally by focused controls and dialogs.
                 }
-                default -> {
-                    // Reserved for screen-specific shortcuts.
+                case TOGGLE_DEMO_MODE -> shell.setStatusMessage(
+                        session.isAuthenticated()
+                                ? "Módváltáshoz előbb jelentkezz ki (F12)."
+                                : "Használd a Demó mód jelölőnégyzetet a belépő képernyőn."
+                );
+                case CANCEL_TASK -> shell.setStatusMessage("Feladat megszakítása jelenleg webes adminból érhető el.");
+            }
+        });
+
+        scene.addEventFilter(KeyEvent.KEY_TYPED, event -> {
+            if (!shouldCaptureGlobalScan(event.getTarget())) {
+                scannerBuffer.reset();
+                return;
+            }
+            String character = event.getCharacter();
+            if (character != null && character.length() == 1) {
+                char ch = character.charAt(0);
+                if (ch >= 32 && ch != 127) {
+                    scannerBuffer.onCharacter(ch);
                 }
             }
         });
 
-        scene.setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ENTER
-                    && (event.getTarget() instanceof TextInputControl || event.getTarget() instanceof ButtonBase)) {
-                return;
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ENTER) {
+                if (shouldCaptureGlobalScan(event.getTarget())) {
+                    var scanned = scannerBuffer.onEnter();
+                    if (scanned.isPresent()) {
+                        event.consume();
+                        dispatchScannedCode(scanned.get(), shell);
+                        return;
+                    }
+                } else {
+                    scannerBuffer.reset();
+                }
+                if (event.getTarget() instanceof TextInputControl || event.getTarget() instanceof ButtonBase) {
+                    return;
+                }
             }
             shell.handleKeyPress(event.getCode());
         });
@@ -116,6 +170,69 @@ public class TerminalApplication extends Application {
         stage.setTitle("Smart WMS Terminál");
         stage.setScene(scene);
         stage.show();
+    }
+
+    private boolean shouldCaptureGlobalScan(EventTarget target) {
+        if (!session.isAuthenticated()) {
+            return false;
+        }
+        // Do not intercept typing or ENTER inside text inputs (e.g. batch, reason, note, quantity fields);
+        // dedicated barcode/shelf fields already submit via their own onAction handler on ENTER.
+        return !(target instanceof TextInputControl);
+    }
+
+    private void triggerSimulatedScan(TerminalShellController shell) {
+        if (activeInboundController != null) {
+            scannerBuffer.simulateScan(DEMO_BARCODE)
+                    .ifPresent(code -> dispatchScannedCode(code, shell));
+        } else if (activeTaskController != null) {
+            String expected = activeTaskController.getExpectedShelfCode();
+            if (expected == null) {
+                shell.setStatusMessage("Nincs elvárt polckód a kijelölt feladathoz.");
+                return;
+            }
+            scannerBuffer.simulateScan(expected)
+                    .ifPresent(code -> dispatchScannedCode(code, shell));
+        } else if (activeTransferController != null) {
+            scannerBuffer.simulateScan(activeTransferController.getNextDemoShelfCode())
+                    .ifPresent(code -> dispatchScannedCode(code, shell));
+        } else {
+            shell.setStatusMessage("Szkenner szimuláció csak aktív műveleti képernyőn elérhető.");
+        }
+    }
+
+    private void dispatchScannedCode(String code, TerminalShellController shell) {
+        if (activeInboundController != null) {
+            activeInboundController.handleSimulatedScan(code);
+        } else if (activeTaskController != null) {
+            activeTaskController.handleScannedShelf(code);
+        } else if (activeTransferController != null) {
+            activeTransferController.handleScannedShelf(code);
+        } else {
+            shell.setStatusMessage("Beolvasott kód: " + code);
+        }
+    }
+
+    private void handleEscape(TerminalShellController shell) {
+        scannerBuffer.reset();
+        if (activeInboundController != null) {
+            activeInboundController.triggerReset();
+            shell.setStatusMessage("Bevételezési űrlap törölve (ESC)");
+        } else if (activeTransferController != null) {
+            activeTransferController.triggerReset();
+            shell.setStatusMessage("Áthelyezési űrlap törölve (ESC)");
+        } else if (activeTaskController != null) {
+            activeTaskController.triggerCancelInputs();
+            shell.setStatusMessage("Beviteli mezők törölve (ESC)");
+        }
+    }
+
+    private boolean requireAuth(TerminalShellController shell, String message) {
+        if (!session.isAuthenticated()) {
+            shell.setStatusMessage(message);
+            return false;
+        }
+        return true;
     }
 
     private void showLogin(TerminalShellController shell) throws IOException {
@@ -223,6 +340,67 @@ public class TerminalApplication extends Application {
 
     private WmsTerminalApi activeApi() {
         return demoMode ? mockApi : httpApi;
+    }
+
+    private void toggleHelpDialog(Stage owner) {
+        if (helpDialog != null && helpDialog.isShowing()) {
+            helpDialog.close();
+            return;
+        }
+
+        if (helpDialog == null) {
+            Stage dialog = new Stage(StageStyle.UTILITY);
+            dialog.initOwner(owner);
+            dialog.initModality(Modality.WINDOW_MODAL);
+            dialog.setTitle("Gyorsbillentyűk (F1)");
+            dialog.setResizable(false);
+
+            Label title = new Label("SMART WMS TERMINÁL – GYORSBILLENTYŰK");
+            title.getStyleClass().add("status-title");
+
+            Label shortcuts = new Label("""
+            F1   – Súgó megnyitása / bezárása
+            F2   – Bevételezés
+            F3   – Feladatlista (Komissiózás)
+            F4   – Készletáthelyezés
+            F5   – Feladatlista frissítése
+            F6   – Polcajánlás lekérése (Bevételezés)
+            F7   – Kijelölt feladat elfogadása
+            F8   – Vonalkód / polc szkenner szimuláció
+            F9   – Kijelölt feladat lezárása
+            F12  – Kijelentkezés / Kilépés
+            ESC  – Aktív űrlap mezőinek törlése""");
+            shortcuts.setWrapText(true);
+            shortcuts.setMinHeight(Region.USE_PREF_SIZE);
+
+            Button closeButton = new Button("Bezárás (F1 / ESC)");
+            closeButton.getStyleClass().add("primary-button");
+            closeButton.setOnAction(e -> dialog.close());
+
+            VBox root = new VBox(12, title, shortcuts, closeButton);
+            root.setPadding(new Insets(18));
+            root.setPrefWidth(420);
+
+            Scene helpScene = new Scene(root);
+            var cssUrl = TerminalApplication.class.getResource("/css/terminal.css");
+            if (cssUrl != null) {
+                helpScene.getStylesheets().add(cssUrl.toExternalForm());
+            }
+
+            helpScene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.getCode() == KeyCode.F1 || event.getCode() == KeyCode.ESCAPE) {
+                    event.consume();
+                    dialog.close();
+                }
+            });
+
+            dialog.setScene(helpScene);
+            this.helpDialog = dialog;
+        }
+
+        helpDialog.show();
+        helpDialog.sizeToScene();
+        helpDialog.toFront();
     }
 
     public static void main(String[] args) {

@@ -96,17 +96,30 @@ public class TransferController {
         Platform.runLater(() -> sourceShelfField.requestFocus());
     }
 
-    public void handleSimulatedScan() {
-        if (presenter == null || busy) {
+    public String getNextDemoShelfCode() {
+        return (presenter != null && presenter.getSourceShelf() == null)
+                ? DEMO_SOURCE_SHELF
+                : DEMO_TARGET_SHELF;
+    }
+
+    public void handleScannedShelf(String shelfCode) {
+        if (presenter == null || busy || shelfCode == null || shelfCode.isBlank()) {
             return;
         }
         if (presenter.getSourceShelf() == null) {
-            sourceShelfField.setText(DEMO_SOURCE_SHELF);
+            sourceShelfField.setText(shelfCode.trim());
             onLoadSourceShelf();
         } else {
-            targetShelfField.setText(DEMO_TARGET_SHELF);
+            targetShelfField.setText(shelfCode.trim());
             onLoadTargetShelf();
         }
+    }
+
+    public void triggerReset() {
+        if (busy) {
+            return;
+        }
+        onResetForm();
     }
 
     @FXML

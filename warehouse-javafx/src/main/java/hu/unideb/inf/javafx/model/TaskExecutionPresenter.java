@@ -42,13 +42,18 @@ public class TaskExecutionPresenter {
         }
     }
 
-    private final ShelfScanVerifier shelfScanVerifier = new ShelfScanVerifier();
     private WmsTerminalApi api;
+    private final ShelfScanVerifier shelfScanVerifier;
     private final List<TaskResponse> tasks = new ArrayList<>();
     private TaskResponse selectedTask;
 
     public TaskExecutionPresenter(WmsTerminalApi api) {
+        this(api, new ShelfScanVerifier());
+    }
+
+    public TaskExecutionPresenter(WmsTerminalApi api, ShelfScanVerifier shelfScanVerifier) {
         this.api = Objects.requireNonNull(api, "api must not be null");
+        this.shelfScanVerifier = Objects.requireNonNull(shelfScanVerifier, "shelfScanVerifier must not be null");
     }
 
     public void setApi(WmsTerminalApi api) {
@@ -148,15 +153,18 @@ public class TaskExecutionPresenter {
             );
         }
 
-        String normalizedScan = scannedShelfCode.trim().toUpperCase(Locale.ROOT);
         String expected = expectedShelfCode(selectedTask);
         if (expected != null) {
-            ShelfScanVerifier.VerificationResult verification = shelfScanVerifier.verify(expected, normalizedScan);
+            ShelfScanVerifier.VerificationResult verification =
+                    shelfScanVerifier.verify(expected, scannedShelfCode);
             if (!verification.matched()) {
-                return CompletableFuture.completedFuture(TaskActionOutcome.fail(verification.errorMessage()));
+                return CompletableFuture.completedFuture(
+                        TaskActionOutcome.fail(verification.errorMessage())
+                );
             }
         }
 
+        String normalizedScan = scannedShelfCode.trim().toUpperCase(Locale.ROOT);
         int completedQuantity = parsePositiveInt(quantityText);
         if (completedQuantity <= 0) {
             return CompletableFuture.completedFuture(

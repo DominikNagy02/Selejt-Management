@@ -48,6 +48,7 @@ class TaskExecutionPresenterTest {
     @Test
     void rejectsNullApiInConstructorAndSetter() {
         assertThrows(NullPointerException.class, () -> new TaskExecutionPresenter(null));
+        assertThrows(NullPointerException.class, () -> new TaskExecutionPresenter(mockApi, null));
         assertThrows(NullPointerException.class, () -> presenter.setApi(null));
     }
 

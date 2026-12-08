@@ -5,6 +5,7 @@ import hu.unideb.inf.javafx.input.ShortcutRouter;
 import hu.unideb.inf.javafx.service.TerminalSession;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.StackPane;
@@ -28,6 +29,9 @@ public class TerminalShellController {
     @FXML
     private StackPane contentPane;
 
+    @FXML
+    private Button logoutButton;
+
     public void setActionHandler(Consumer<ShortcutAction> actionHandler) {
         this.actionHandler = actionHandler;
     }
@@ -39,13 +43,14 @@ public class TerminalShellController {
     }
 
     public void updateSession(TerminalSession session) {
-        if (userLabel == null) {
-            return;
+        boolean authenticated = session != null && session.isAuthenticated();
+        if (userLabel != null) {
+            userLabel.setText(authenticated
+                    ? session.getUsername() + " [" + session.getRole() + "]"
+                    : "Nincs bejelentkezve");
         }
-        if (session != null && session.isAuthenticated()) {
-            userLabel.setText(session.getUsername() + " [" + session.getRole() + "]");
-        } else {
-            userLabel.setText("Nincs bejelentkezve");
+        if (logoutButton != null) {
+            logoutButton.setText(authenticated ? "F12 Kijelentkezés" : "F12 Kilépés");
         }
     }
 
