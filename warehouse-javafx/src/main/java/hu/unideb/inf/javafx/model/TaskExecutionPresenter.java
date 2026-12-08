@@ -5,6 +5,7 @@ import hu.unideb.inf.core.dto.TaskLineResponse;
 import hu.unideb.inf.core.dto.TaskResponse;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
+import hu.unideb.inf.javafx.input.ShelfScanVerifier;
 import hu.unideb.inf.javafx.service.ApiProblemException;
 import hu.unideb.inf.javafx.service.WmsTerminalApi;
 
@@ -41,11 +42,17 @@ public class TaskExecutionPresenter {
     }
 
     private WmsTerminalApi api;
+    private final ShelfScanVerifier shelfScanVerifier;
     private final List<TaskResponse> tasks = new ArrayList<>();
     private TaskResponse selectedTask;
 
     public TaskExecutionPresenter(WmsTerminalApi api) {
+        this(api, new ShelfScanVerifier());
+    }
+
+    public TaskExecutionPresenter(WmsTerminalApi api, ShelfScanVerifier shelfScanVerifier) {
         this.api = api;
+        this.shelfScanVerifier = shelfScanVerifier;
     }
 
     public void setApi(WmsTerminalApi api) {
@@ -145,14 +152,18 @@ public class TaskExecutionPresenter {
             );
         }
 
-        String normalizedScan = scannedShelfCode.trim().toUpperCase(Locale.ROOT);
         String expected = expectedShelfCode(selectedTask);
-        if (expected != null && !expected.equalsIgnoreCase(normalizedScan)) {
-            return CompletableFuture.completedFuture(
-                    TaskActionOutcome.fail("Polceltérés! Elvárt polc: " + expected + ", beolvasott: " + normalizedScan)
-            );
+        if (expected != null) {
+            ShelfScanVerifier.VerificationResult verification =
+                    shelfScanVerifier.verify(expected, scannedShelfCode);
+            if (!verification.matched()) {
+                return CompletableFuture.completedFuture(
+                        TaskActionOutcome.fail(verification.errorMessage())
+                );
+            }
         }
 
+        String normalizedScan = scannedShelfCode.trim().toUpperCase(Locale.ROOT);
         int completedQuantity = parsePositiveInt(quantityText);
         if (completedQuantity <= 0) {
             return CompletableFuture.completedFuture(

@@ -88,20 +88,49 @@ public class TaskExecutionController {
         onRefreshTasks();
     }
 
-    public void handleSimulatedShelfScan() {
+    public String getExpectedShelfCode() {
         if (presenter == null) {
+            return null;
+        }
+        return presenter.expectedShelfCode(presenter.getSelectedTask());
+    }
+
+    public void handleScannedShelf(String shelfCode) {
+        if (shelfCode == null || shelfCode.isBlank()) {
+            showFeedback(false, "Nincs beolvasott polckód.");
             return;
         }
-        TaskResponse selected = presenter.getSelectedTask();
-        String expected = presenter.expectedShelfCode(selected);
-        if (expected == null) {
-            showFeedback(false, "Nincs elvárt polckód a kijelölt feladathoz.");
-            return;
+        scannedShelfField.setText(shelfCode.trim());
+        showFeedback(true, "Polc beolvasva: " + shelfCode.trim());
+        updateStatus("Beolvasott polc: " + shelfCode.trim());
+        if (!completedQuantityField.isDisable()) {
+            completedQuantityField.requestFocus();
+            completedQuantityField.selectAll();
         }
-        scannedShelfField.setText(expected);
-        showFeedback(true, "Polc szimulálva: " + expected);
-        updateStatus("Beolvasott polc: " + expected);
-        completedQuantityField.requestFocus();
+    }
+
+    public void triggerRefresh() {
+        if (!refreshButton.isDisable()) {
+            onRefreshTasks();
+        }
+    }
+
+    public void triggerAccept() {
+        if (!acceptButton.isDisable()) {
+            onAcceptTask();
+        }
+    }
+
+    public void triggerComplete() {
+        if (!completeButton.isDisable()) {
+            onCompleteTask();
+        }
+    }
+
+    public void triggerCancelInputs() {
+        scannedShelfField.clear();
+        noteField.clear();
+        hideFeedback();
     }
 
     @FXML

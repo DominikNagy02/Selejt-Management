@@ -132,7 +132,7 @@ class TaskExecutionPresenterTest {
 
         var mismatch = presenter.completeSelectedTask("S-99-99", "25", null).join();
         assertFalse(mismatch.success());
-        assertTrue(mismatch.message().contains("Polceltérés"));
+        assertTrue(mismatch.message().contains("Hibás polc"));
 
         assertFalse(presenter.completeSelectedTask("S-04-12", null, null).join().success());
         assertFalse(presenter.completeSelectedTask("S-04-12", "0", null).join().success());
