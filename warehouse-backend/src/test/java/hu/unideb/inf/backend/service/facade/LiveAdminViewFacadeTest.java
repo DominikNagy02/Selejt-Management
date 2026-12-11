@@ -569,7 +569,7 @@ class LiveAdminViewFacadeTest {
         UserResponse activeUser = new UserResponse(5L, "u1", "Teszt User", Role.WORKER, true, FIXED_INSTANT, FIXED_INSTANT);
         UserResponse inactiveUser = new UserResponse(5L, "u1", "Teszt User", Role.WORKER, false, FIXED_INSTANT, FIXED_INSTANT);
         UserCreateRequest createUserReq = new UserCreateRequest("u1", "Secret123!", "Teszt User", Role.WORKER, true);
-        given(userService.getUsers(null, null)).willReturn(List.of(activeUser));
+        given(userService.getUsers(null, null, Pageable.unpaged())).willReturn(pageOf(activeUser));
         given(userService.createUser(createUserReq)).willReturn(activeUser);
         given(userService.getUserById(5L)).willReturn(activeUser);
         given(userService.updateUser(eq(5L), any(UserUpdateRequest.class))).willReturn(inactiveUser);

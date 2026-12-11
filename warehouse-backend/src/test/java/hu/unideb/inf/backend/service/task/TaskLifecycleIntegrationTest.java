@@ -9,12 +9,14 @@ import hu.unideb.inf.backend.model.entity.StockReservationEntity;
 import hu.unideb.inf.backend.model.entity.TaskEntity;
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.DeliveryOrderLineRepository;
 import hu.unideb.inf.backend.repository.DeliveryOrderRepository;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.LotRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.StockReservationRepository;
+import hu.unideb.inf.backend.repository.TaskLineRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
@@ -77,7 +79,13 @@ class TaskLifecycleIntegrationTest {
     private StockReservationRepository stockReservationRepository;
 
     @Autowired
+    private TaskLineRepository taskLineRepository;
+
+    @Autowired
     private TaskRepository taskRepository;
+
+    @Autowired
+    private DeliveryOrderLineRepository deliveryOrderLineRepository;
 
     @Autowired
     private DeliveryOrderRepository deliveryOrderRepository;
@@ -155,7 +163,9 @@ class TaskLifecycleIntegrationTest {
         jdbcTemplate.update("DELETE FROM stock_movements");
         jdbcTemplate.update("DELETE FROM audit_events");
         stockReservationRepository.deleteAll();
+        taskLineRepository.deleteAll();
         taskRepository.deleteAll();
+        deliveryOrderLineRepository.deleteAll();
         deliveryOrderRepository.deleteAll();
         inventoryItemRepository.deleteAll();
         lotRepository.deleteAll();

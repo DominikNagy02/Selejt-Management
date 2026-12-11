@@ -565,7 +565,7 @@ public class LiveAdminViewFacade implements AdminViewFacade {
 
     @Override
     public List<UserResponse> getUsers() {
-        return userService.getUsers(null, null);
+        return userService.getUsers(null, null, Pageable.unpaged()).content();
     }
 
     @Override

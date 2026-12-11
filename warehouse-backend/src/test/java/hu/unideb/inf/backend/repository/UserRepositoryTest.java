@@ -15,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
@@ -128,7 +129,7 @@ class UserRepositoryTest {
                 .load();
 
         var result = flyway.migrate();
-        assertEquals(7, result.migrationsExecuted);
+        assertEquals(8, result.migrationsExecuted);
 
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(10);
         try (Connection conn = DriverManager.getConnection(url, "sa", "");
@@ -209,6 +210,44 @@ class UserRepositoryTest {
                 }
                 assertEquals(17, itemCount);
             }
+
+            // Verify V8 enforces ON DELETE RESTRICT on delivery_order_lines and task_lines
+            st.executeUpdate("""
+                    INSERT INTO delivery_orders (do_number, customer_name, status, created_by, version, created_at, updated_at)
+                    VALUES ('DO-V8-RESTRICT', 'Restrict Test', 'OPEN',
+                            (SELECT id FROM users WHERE username = 'dispatcher'), 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """);
+            st.executeUpdate("""
+                    INSERT INTO delivery_order_lines (delivery_order_id, line_no, product_id, quantity, picked_quantity)
+                    VALUES ((SELECT id FROM delivery_orders WHERE do_number = 'DO-V8-RESTRICT'),
+                            1,
+                            (SELECT id FROM products WHERE sku = 'SKU-WATER-01'),
+                            5,
+                            0)
+                    """);
+            assertThrows(SQLException.class, () -> st.executeUpdate(
+                    "DELETE FROM delivery_orders WHERE do_number = 'DO-V8-RESTRICT'"
+            ));
+
+            st.executeUpdate("""
+                    INSERT INTO tasks (task_type, status, priority, created_by, note, version, created_at)
+                    VALUES ('PUTAWAY', 'PENDING', 3,
+                            (SELECT id FROM users WHERE username = 'dispatcher'),
+                            'TASK-V8-RESTRICT', 0, CURRENT_TIMESTAMP)
+                    """);
+            st.executeUpdate("""
+                    INSERT INTO task_lines (task_id, line_no, lot_id, target_shelf_id, target_tier_level, quantity, confirmed_quantity)
+                    VALUES ((SELECT id FROM tasks WHERE note = 'TASK-V8-RESTRICT'),
+                            1,
+                            (SELECT id FROM lots WHERE lot_number = 'LOT-WATER-2026-01'),
+                            (SELECT id FROM shelves WHERE code = 'S-NORM-01'),
+                            0,
+                            3,
+                            0)
+                    """);
+            assertThrows(SQLException.class, () -> st.executeUpdate(
+                    "DELETE FROM tasks WHERE note = 'TASK-V8-RESTRICT'"
+            ));
         }
     }
 }
