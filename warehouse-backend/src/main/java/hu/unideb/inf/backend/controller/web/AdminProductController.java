@@ -7,6 +7,9 @@ import hu.unideb.inf.core.enums.ZoneType;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.WmsBusinessException;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -29,6 +32,7 @@ public class AdminProductController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public String listProducts(
             @RequestParam(name = "query", required = false) String query,
             @RequestParam(name = "zoneType", required = false) ZoneType zoneType,
@@ -38,12 +42,14 @@ public class AdminProductController {
         model.addAttribute("zoneTypes", ZoneType.values());
         model.addAttribute("query", query != null ? query : "");
         model.addAttribute("selectedZoneType", zoneType);
+        model.addAttribute("canManageMasterData", canManageMasterData());
         model.addAttribute("currentUsername", adminViewFacade.getCurrentUsername());
         model.addAttribute("currentUserRole", adminViewFacade.getCurrentUserRole());
         return "admin/products/list";
     }
 
     @GetMapping("/new")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showCreateForm(Model model) {
         model.addAttribute("activeMenu", "products");
         model.addAttribute("productRequest", new ProductRequest(
@@ -67,6 +73,7 @@ public class AdminProductController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public String createProduct(
             @Valid @ModelAttribute("productRequest") ProductRequest productRequest,
             BindingResult bindingResult,
@@ -88,6 +95,7 @@ public class AdminProductController {
     }
 
     @GetMapping("/{id}/edit")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showEditForm(
             @PathVariable("id") Long id,
             Model model,
@@ -122,6 +130,7 @@ public class AdminProductController {
     }
 
     @PostMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public String updateProduct(
             @PathVariable("id") Long id,
             @Valid @ModelAttribute("productRequest") ProductRequest productRequest,
@@ -150,5 +159,14 @@ public class AdminProductController {
         model.addAttribute("productId", productId);
         model.addAttribute("currentUsername", adminViewFacade.getCurrentUsername());
         model.addAttribute("currentUserRole", adminViewFacade.getCurrentUserRole());
+    }
+
+    private boolean canManageMasterData() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null) {
+            return true;
+        }
+        return authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
     }
 }

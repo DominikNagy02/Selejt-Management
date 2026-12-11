@@ -6,6 +6,7 @@ import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.ShelfEntity;
 import hu.unideb.inf.backend.model.entity.UserEntity;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
+import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.repository.UserRepository;
 import hu.unideb.inf.backend.service.UserService;
@@ -87,6 +88,7 @@ public class LiveAdminViewFacade implements AdminViewFacade {
     private final ReportService reportService;
     private final UserService userService;
     private final InventoryItemRepository inventoryItemRepository;
+    private final ProductRepository productRepository;
     private final TaskRepository taskRepository;
     private final UserRepository userRepository;
     private final Clock clock;
@@ -102,6 +104,7 @@ public class LiveAdminViewFacade implements AdminViewFacade {
             ReportService reportService,
             UserService userService,
             InventoryItemRepository inventoryItemRepository,
+            ProductRepository productRepository,
             TaskRepository taskRepository,
             UserRepository userRepository,
             Clock clock
@@ -122,6 +125,7 @@ public class LiveAdminViewFacade implements AdminViewFacade {
                 inventoryItemRepository,
                 "inventoryItemRepository must not be null"
         );
+        this.productRepository = Objects.requireNonNull(productRepository, "productRepository must not be null");
         this.taskRepository = Objects.requireNonNull(taskRepository, "taskRepository must not be null");
         this.userRepository = Objects.requireNonNull(userRepository, "userRepository must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -129,7 +133,7 @@ public class LiveAdminViewFacade implements AdminViewFacade {
 
     @Override
     public int getTotalProducts() {
-        return productService.findAll(null, null, true, Pageable.unpaged()).content().size();
+        return Math.toIntExact(productRepository.countByActiveTrue());
     }
 
     @Override
@@ -155,8 +159,7 @@ public class LiveAdminViewFacade implements AdminViewFacade {
 
     @Override
     public int getActiveTasksCount() {
-        return taskRepository.findByStatus(TaskStatus.PENDING).size()
-                + taskRepository.findByStatus(TaskStatus.IN_PROGRESS).size();
+        return Math.toIntExact(taskRepository.countByStatusIn(List.of(TaskStatus.PENDING, TaskStatus.IN_PROGRESS)));
     }
 
     @Override

@@ -21,6 +21,8 @@ public interface ProductRepository extends JpaRepository<ProductEntity, Long> {
 
     List<ProductEntity> findAllByActiveTrue();
 
+    long countByActiveTrue();
+
     List<ProductEntity> findAllByActiveTrueOrderBySkuAsc();
 
     List<ProductEntity> findByRequiredZoneType(ZoneType requiredZoneType);

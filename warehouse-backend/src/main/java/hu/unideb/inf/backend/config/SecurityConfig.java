@@ -115,6 +115,18 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/login", "/error", "/css/**", "/js/**", "/images/**", "/webjars/**").permitAll()
                         .requestMatchers("/admin/users/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/admin/products/new", "/admin/products/*/edit").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/admin/products", "/admin/products/**").hasRole("ADMIN")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/admin/warehouses/new",
+                                "/admin/warehouses/*/edit",
+                                "/admin/warehouses/zones/new",
+                                "/admin/warehouses/zones/*/edit",
+                                "/admin/warehouses/shelves/new",
+                                "/admin/warehouses/shelves/*/edit"
+                        ).hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/admin/warehouses", "/admin/warehouses/**").hasRole("ADMIN")
                         .requestMatchers("/admin/**").hasAnyRole("ADMIN", "DISPATCHER")
                         .anyRequest().authenticated()
                 )
