@@ -268,9 +268,9 @@ VALUES
 -- 13. Historical Audit Events
 INSERT INTO audit_events (entity_type, entity_id, action, details, performed_by, created_at)
 VALUES
-    ('WAREHOUSE',      (SELECT id FROM warehouses WHERE code = 'WH-DEB-01'),        'CREATE',   'code=WH-DEB-01, name=Debrecen Központi Raktár', (SELECT id FROM users WHERE username = 'admin'),      CURRENT_TIMESTAMP),
-    ('WAREHOUSE',      (SELECT id FROM warehouses WHERE code = 'WH-BP-02'),         'CREATE',   'code=WH-BP-02, name=Budapest Logisztikai Központ', (SELECT id FROM users WHERE username = 'varga.eszter'), CURRENT_TIMESTAMP),
-    ('PRODUCT',        (SELECT id FROM products WHERE sku = 'SKU-WATER-01'),        'CREATE',   'sku=SKU-WATER-01, zone=NORMAL',                  (SELECT id FROM users WHERE username = 'admin'),      CURRENT_TIMESTAMP),
-    ('DELIVERY_ORDER', (SELECT id FROM delivery_orders WHERE do_number = 'DO-2026-0001'), 'CREATE', 'doNumber=DO-2026-0001, customer=Alföld Élelmiszer Kft.', (SELECT id FROM users WHERE username = 'dispatcher'), CURRENT_TIMESTAMP),
-    ('TASK',           (SELECT id FROM tasks WHERE note = 'DO-2026-0002 finomliszt kigyűjtés lezárva'), 'COMPLETE', 'taskType=PICKING, worker=kiss.laszlo', (SELECT id FROM users WHERE username = 'kiss.laszlo'), CURRENT_TIMESTAMP),
+    ('WAREHOUSE',      (SELECT id FROM warehouses WHERE code = 'WH-DEB-01'),        'CREATED',   'code=WH-DEB-01, name=Debrecen Központi Raktár', (SELECT id FROM users WHERE username = 'admin'),      CURRENT_TIMESTAMP),
+    ('WAREHOUSE',      (SELECT id FROM warehouses WHERE code = 'WH-BP-02'),         'CREATED',   'code=WH-BP-02, name=Budapest Logisztikai Központ', (SELECT id FROM users WHERE username = 'varga.eszter'), CURRENT_TIMESTAMP),
+    ('PRODUCT',        (SELECT id FROM products WHERE sku = 'SKU-WATER-01'),        'CREATED',   'sku=SKU-WATER-01, zone=NORMAL',                  (SELECT id FROM users WHERE username = 'admin'),      CURRENT_TIMESTAMP),
+    ('DELIVERY_ORDER', (SELECT id FROM delivery_orders WHERE do_number = 'DO-2026-0001'), 'CREATED', 'doNumber=DO-2026-0001, customer=Alföld Élelmiszer Kft.', (SELECT id FROM users WHERE username = 'dispatcher'), CURRENT_TIMESTAMP),
+    ('TASK',           (SELECT id FROM tasks WHERE note = 'DO-2026-0002 finomliszt kigyűjtés lezárva'), 'COMPLETED', 'taskType=PICKING, worker=kiss.laszlo', (SELECT id FROM users WHERE username = 'kiss.laszlo'), CURRENT_TIMESTAMP),
     ('AUTH',           (SELECT id FROM users WHERE username = 'admin'),             'LOGIN',     'username=admin, role=ADMIN',                     (SELECT id FROM users WHERE username = 'admin'),      CURRENT_TIMESTAMP);

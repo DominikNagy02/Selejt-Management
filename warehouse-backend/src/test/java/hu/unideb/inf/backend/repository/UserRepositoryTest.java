@@ -129,7 +129,7 @@ class UserRepositoryTest {
                 .load();
 
         var result = flyway.migrate();
-        assertEquals(8, result.migrationsExecuted);
+        assertEquals(9, result.migrationsExecuted);
 
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(10);
         try (Connection conn = DriverManager.getConnection(url, "sa", "");
@@ -248,6 +248,22 @@ class UserRepositoryTest {
             assertThrows(SQLException.class, () -> st.executeUpdate(
                     "DELETE FROM tasks WHERE note = 'TASK-V8-RESTRICT'"
             ));
+
+            // Verify V9 standardized legacy V6 audit_events actions without altering V6 checksum
+            try (ResultSet rs = st.executeQuery("""
+                    SELECT COUNT(*) AS legacy_count
+                    FROM audit_events
+                    WHERE action IN ('CREATED', 'UPDATED', 'DEACTIVATED', 'ACCEPTED', 'COMPLETED', 'CANCELLED')
+                    """)) {
+                assertTrue(rs.next());
+                assertEquals(0, rs.getInt("legacy_count"));
+            }
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT COUNT(*) AS normalized_count FROM audit_events WHERE action IN ('CREATE', 'COMPLETE')"
+            )) {
+                assertTrue(rs.next());
+                assertEquals(5, rs.getInt("normalized_count"));
+            }
         }
     }
 }

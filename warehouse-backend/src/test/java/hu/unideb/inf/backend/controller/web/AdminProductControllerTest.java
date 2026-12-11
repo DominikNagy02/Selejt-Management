@@ -15,6 +15,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
@@ -22,6 +23,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -74,6 +76,7 @@ class AdminProductControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     @DisplayName("GET /admin/products should return 200 OK, catalog view and product list")
     void listProducts_shouldReturn200AndListView() throws Exception {
         mockMvc.perform(get("/admin/products"))
@@ -90,6 +93,15 @@ class AdminProductControllerTest {
                 .andExpect(content().string(containsString("Normál")))
                 .andExpect(content().string(containsString("Hűtött")))
                 .andExpect(content().string(containsString("Veszélyes")));
+    }
+
+    @Test
+    @DisplayName("GET /admin/products without authentication should fail-closed on canManageMasterData")
+    void listProducts_withoutAuthentication_shouldFailClosedCanManageMasterData() throws Exception {
+        mockMvc.perform(get("/admin/products"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("canManageMasterData", false))
+                .andExpect(content().string(not(containsString("/admin/products/new"))));
     }
 
     @Test

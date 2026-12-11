@@ -390,8 +390,8 @@ public class AdminWarehouseController {
 
     private boolean canManageMasterData() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null) {
-            return true;
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return false;
         }
         return authentication.getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));

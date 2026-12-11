@@ -23,6 +23,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
@@ -30,6 +31,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -113,6 +115,7 @@ class AdminWarehouseControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
     @DisplayName("GET /admin/warehouses should return 200 OK and render hierarchy with all utilization bands")
     void listWarehouses_shouldReturn200AndHierarchyView() throws Exception {
         mockMvc.perform(get("/admin/warehouses"))
@@ -133,6 +136,15 @@ class AdminWarehouseControllerTest {
                 .andExpect(content().string(containsString("bg-success")))
                 .andExpect(content().string(containsString("bg-warning")))
                 .andExpect(content().string(containsString("bg-danger")));
+    }
+
+    @Test
+    @DisplayName("GET /admin/warehouses without authentication should fail-closed on canManageMasterData")
+    void listWarehouses_withoutAuthentication_shouldFailClosedCanManageMasterData() throws Exception {
+        mockMvc.perform(get("/admin/warehouses"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("canManageMasterData", false))
+                .andExpect(content().string(not(containsString("/admin/warehouses/new"))));
     }
 
     @Test
