@@ -8,6 +8,7 @@ import hu.unideb.inf.backend.repository.StockMovementRepository.MovementTypeAggr
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.core.dto.AuditLogResponse;
 import hu.unideb.inf.core.dto.InventorySummaryItemDto;
+import hu.unideb.inf.core.dto.MovementHistoryReportResponse;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.enums.InventoryStatus;
 import hu.unideb.inf.core.enums.MovementType;

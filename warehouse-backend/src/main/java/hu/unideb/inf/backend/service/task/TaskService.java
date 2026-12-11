@@ -247,7 +247,7 @@ public class TaskService {
         auditService.recordEvent(
                 "TASK",
                 saved.getId(),
-                "CREATED",
+                "CREATE",
                 "type=" + saved.getTaskType() + ", priority=" + saved.getPriority(),
                 createdBy
         );
@@ -267,7 +267,7 @@ public class TaskService {
         task.setStatus(TaskStatus.IN_PROGRESS);
         task.setStartedAt(Instant.now(clock));
         TaskEntity saved = taskRepository.saveAndFlush(task);
-        auditService.recordEvent("TASK", saved.getId(), "ACCEPTED", "assignedTo=" + workerId, workerId);
+        auditService.recordEvent("TASK", saved.getId(), "ACCEPT", "assignedTo=" + workerId, workerId);
         return toResponse(saved);
     }
 
@@ -304,7 +304,7 @@ public class TaskService {
         auditService.recordEvent(
                 "TASK",
                 saved.getId(),
-                "COMPLETED",
+                "COMPLETE",
                 "type=" + saved.getTaskType() + ", shelf=" + request.scannedShelfCode().trim(),
                 actorId
         );
@@ -343,7 +343,7 @@ public class TaskService {
         task.setCancelReason(normalizedReason);
         task.setCancelledAt(Instant.now(clock));
         TaskEntity saved = taskRepository.saveAndFlush(task);
-        auditService.recordEvent("TASK", saved.getId(), "CANCELLED", saved.getCancelReason(), actorId);
+        auditService.recordEvent("TASK", saved.getId(), "CANCEL", saved.getCancelReason(), actorId);
         return toResponse(saved);
     }
 

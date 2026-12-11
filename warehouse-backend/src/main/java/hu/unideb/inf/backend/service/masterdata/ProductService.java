@@ -145,7 +145,7 @@ public class ProductService {
         );
         entity.setRequiresExpiry(request.requiresExpiry());
         ProductEntity saved = productRepository.save(entity);
-        auditService.recordEvent("PRODUCT", saved.getId(), "CREATED", "sku=" + saved.getSku(), currentActorId());
+        auditService.recordEvent("PRODUCT", saved.getId(), "CREATE", "sku=" + saved.getSku(), currentActorId());
         return toResponse(saved);
     }
 
@@ -180,7 +180,7 @@ public class ProductService {
             entity.setActive(request.active());
         }
         ProductEntity saved = productRepository.save(entity);
-        auditService.recordEvent("PRODUCT", saved.getId(), "UPDATED", "sku=" + saved.getSku(), currentActorId());
+        auditService.recordEvent("PRODUCT", saved.getId(), "UPDATE", "sku=" + saved.getSku(), currentActorId());
         return toResponse(saved);
     }
 
@@ -189,7 +189,7 @@ public class ProductService {
         ProductEntity entity = getProductOrThrow(id);
         entity.setActive(false);
         ProductEntity saved = productRepository.save(entity);
-        auditService.recordEvent("PRODUCT", saved.getId(), "DEACTIVATED", "sku=" + saved.getSku(), currentActorId());
+        auditService.recordEvent("PRODUCT", saved.getId(), "DEACTIVATE", "sku=" + saved.getSku(), currentActorId());
         return toResponse(saved);
     }
 

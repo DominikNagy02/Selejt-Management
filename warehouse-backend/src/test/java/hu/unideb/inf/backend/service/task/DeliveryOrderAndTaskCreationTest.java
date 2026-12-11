@@ -443,7 +443,7 @@ class DeliveryOrderAndTaskCreationTest {
         TaskResponse cancelledLinkedTask = taskService.findById(openPick.id());
         assertEquals(TaskStatus.CANCELLED, cancelledLinkedTask.status());
         assertEquals(1, auditEventRepository.findByEntityTypeAndEntityId("TASK", openPick.id()).stream()
-                .filter(e -> "CANCELLED".equals(e.getAction()))
+                .filter(e -> "CANCEL".equals(e.getAction()))
                 .count());
         assertEquals(0, inventoryItemRepository.findById(movedItemId).orElseThrow().getReservedQuantity());
         assertEquals(0, stockReservationRepository.findByInventoryItemIdAndStatus(movedItemId, ReservationStatus.ACTIVE).size());

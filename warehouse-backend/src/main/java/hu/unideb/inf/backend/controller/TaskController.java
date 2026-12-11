@@ -3,6 +3,7 @@ package hu.unideb.inf.backend.controller;
 import hu.unideb.inf.backend.security.AuthenticatedUserProvider;
 import hu.unideb.inf.backend.security.AuthenticatedUserProvider.AuthenticatedActor;
 import hu.unideb.inf.backend.service.task.TaskService;
+import hu.unideb.inf.core.dto.CancelRequest;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.TaskCompleteRequest;
 import hu.unideb.inf.core.dto.TaskCreateRequest;

@@ -1,4 +1,4 @@
-package hu.unideb.inf.backend.controller;
+package hu.unideb.inf.core.dto;
 
 import hu.unideb.inf.shared.schemas.ValidationConstants;
 import jakarta.validation.constraints.Size;

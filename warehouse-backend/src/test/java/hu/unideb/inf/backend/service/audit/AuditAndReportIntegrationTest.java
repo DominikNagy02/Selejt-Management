@@ -384,7 +384,7 @@ class AuditAndReportIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].entityType").value("TASK"))
-                .andExpect(jsonPath("$.content[0].action").value("CREATED"))
+                .andExpect(jsonPath("$.content[0].action").value("CREATE"))
                 .andExpect(jsonPath("$.content[0].performedByUsername").value("f10_disp"));
 
         // Inventory summary: unfiltered (active products only, sorted by SKU)

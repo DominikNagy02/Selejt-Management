@@ -1,9 +1,9 @@
 package hu.unideb.inf.backend.controller;
 
 import hu.unideb.inf.backend.service.report.InventoryPdfExportService;
-import hu.unideb.inf.backend.service.report.MovementHistoryReportResponse;
 import hu.unideb.inf.backend.service.report.ReportService;
 import hu.unideb.inf.core.dto.InventorySummaryItemDto;
+import hu.unideb.inf.core.dto.MovementHistoryReportResponse;
 import hu.unideb.inf.core.enums.MovementType;
 import hu.unideb.inf.core.enums.ZoneType;
 import org.springframework.data.domain.Pageable;

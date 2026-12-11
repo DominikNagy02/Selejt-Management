@@ -76,7 +76,7 @@ public class WarehouseService {
                 active
         );
         WarehouseEntity saved = warehouseRepository.save(entity);
-        auditService.recordEvent("WAREHOUSE", saved.getId(), "CREATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "CREATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -96,7 +96,7 @@ public class WarehouseService {
             entity.setActive(request.active());
         }
         WarehouseEntity saved = warehouseRepository.save(entity);
-        auditService.recordEvent("WAREHOUSE", saved.getId(), "UPDATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "UPDATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -105,7 +105,7 @@ public class WarehouseService {
         WarehouseEntity entity = getEntityOrThrow(id);
         entity.setActive(false);
         WarehouseEntity saved = warehouseRepository.save(entity);
-        auditService.recordEvent("WAREHOUSE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("WAREHOUSE", saved.getId(), "DEACTIVATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 

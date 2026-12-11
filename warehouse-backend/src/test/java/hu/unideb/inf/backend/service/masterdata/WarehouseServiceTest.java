@@ -101,7 +101,7 @@ class WarehouseServiceTest {
         assertEquals("Központi", created.name());
         assertNull(created.address());
         assertTrue(created.active());
-        verify(auditService).recordEvent("WAREHOUSE", 10L, "CREATED", "code=WH-01", 42L);
+        verify(auditService).recordEvent("WAREHOUSE", 10L, "CREATE", "code=WH-01", 42L);
 
         when(warehouseRepository.existsByCode("WH-02")).thenReturn(false);
         WarehouseResponse createdInactive = warehouseService.create(

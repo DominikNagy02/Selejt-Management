@@ -364,14 +364,14 @@ class TaskLifecycleIntegrationTest {
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         Long cancelActorId = jdbcTemplate.queryForObject(
-                "SELECT performed_by FROM audit_events WHERE entity_type = 'DELIVERY_ORDER' AND entity_id = ? AND action = 'CANCELLED'",
+                "SELECT performed_by FROM audit_events WHERE entity_type = 'DELIVERY_ORDER' AND entity_id = ? AND action = 'CANCEL'",
                 Long.class,
                 secondOrderId
         );
         assertEquals(dispatcherId, cancelActorId);
 
         Long cascadedTaskCancelActor = jdbcTemplate.queryForObject(
-                "SELECT performed_by FROM audit_events WHERE entity_type = 'TASK' AND entity_id = ? AND action = 'CANCELLED'",
+                "SELECT performed_by FROM audit_events WHERE entity_type = 'TASK' AND entity_id = ? AND action = 'CANCEL'",
                 Long.class,
                 secondTaskId
         );

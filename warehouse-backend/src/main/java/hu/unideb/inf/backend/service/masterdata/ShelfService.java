@@ -128,7 +128,7 @@ public class ShelfService {
                 active
         );
         ShelfEntity saved = shelfRepository.save(entity);
-        auditService.recordEvent("SHELF", saved.getId(), "CREATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("SHELF", saved.getId(), "CREATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -155,7 +155,7 @@ public class ShelfService {
             entity.setActive(request.active());
         }
         ShelfEntity saved = shelfRepository.save(entity);
-        auditService.recordEvent("SHELF", saved.getId(), "UPDATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("SHELF", saved.getId(), "UPDATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -164,7 +164,7 @@ public class ShelfService {
         ShelfEntity entity = getShelfOrThrow(id);
         entity.setActive(false);
         ShelfEntity saved = shelfRepository.save(entity);
-        auditService.recordEvent("SHELF", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("SHELF", saved.getId(), "DEACTIVATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 

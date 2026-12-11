@@ -1,7 +1,5 @@
-package hu.unideb.inf.backend.service.report;
+package hu.unideb.inf.core.dto;
 
-import hu.unideb.inf.core.dto.AuditLogResponse;
-import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.enums.MovementType;
 
 import java.time.Instant;

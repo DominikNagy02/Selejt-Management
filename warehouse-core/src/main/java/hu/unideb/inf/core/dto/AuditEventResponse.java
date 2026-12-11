@@ -1,4 +1,4 @@
-package hu.unideb.inf.backend.service.audit;
+package hu.unideb.inf.core.dto;
 
 import java.time.Instant;
 
