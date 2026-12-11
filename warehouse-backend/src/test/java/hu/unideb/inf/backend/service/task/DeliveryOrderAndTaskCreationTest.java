@@ -598,4 +598,145 @@ class DeliveryOrderAndTaskCreationTest {
                 1, tooMuchForLot.id(), workerId, null, null
         ), dispatcherId));
     }
+
+    @Test
+    void supportsMultiProductTasksAndValidatesMissingProductOrQuantity() {
+        ProductEntity secondProduct = productRepository.save(new ProductEntity(
+                "SKU-F9-MULTI", "5994000000099", "Kábel", null,
+                new BigDecimal("1.500"), new BigDecimal("0.015000"), ZoneType.NORMAL, 2, true
+        ));
+
+        InboundResponse stockOne = inventoryService.receive(new InboundRequest(
+                product.getId(), sourceShelf.getId(), 0, "BATCH-MP-1", LocalDate.of(2027, 10, 1), 10
+        ), workerId);
+        InboundResponse stockTwo = inventoryService.receive(new InboundRequest(
+                secondProduct.getId(), sourceShelf.getId(), 1, "BATCH-MP-2", LocalDate.of(2027, 11, 1), 8
+        ), workerId);
+        Long lotOneId = lotRepository.findByProductIdAndLotNumber(product.getId(), "BATCH-MP-1").orElseThrow().getId();
+        Long lotTwoId = lotRepository.findByProductIdAndLotNumber(secondProduct.getId(), "BATCH-MP-2").orElseThrow().getId();
+
+        // Missing productId or quantity when lines is null/empty -> IllegalArgumentException
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, null, stockOne.inventoryItemId(),
+                sourceShelf.getId(), 0, targetShelf.getId(), 0, 2, null, workerId, null, null
+        ), dispatcherId));
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), stockOne.inventoryItemId(),
+                sourceShelf.getId(), 0, targetShelf.getId(), 0, null, null, workerId, null, List.of()
+        ), dispatcherId));
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, product.getId(), stockOne.inventoryItemId(),
+                sourceShelf.getId(), 0, targetShelf.getId(), 0, 0, null, workerId, null, null
+        ), dispatcherId));
+        // Non-positive line quantity or top-level quantity mismatching line sum -> IllegalArgumentException
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, null, null, null, null, null, null, null, null, workerId, null,
+                List.of(new TaskLineRequest(stockOne.inventoryItemId(), null, null, null, targetShelf.getId(), 0, 0))
+        ), dispatcherId));
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, null, null, null, null, null, null, 99, null, workerId, null,
+                List.of(new TaskLineRequest(stockOne.inventoryItemId(), null, null, null, targetShelf.getId(), 0, 2))
+        ), dispatcherId));
+
+        // Multi-product PICKING task (productId=null, quantity=null) against a 2-product DeliveryOrder
+        DeliveryOrderResponse multiOrder = deliveryOrderService.create(new DeliveryOrderCreateRequest(
+                "DO-2026-MULTI", "Multi Kft.", LocalDate.of(2026, 12, 30),
+                List.of(
+                        new DeliveryOrderItemRequest(product.getId(), null, 3),
+                        new DeliveryOrderItemRequest(secondProduct.getId(), null, 2)
+                )
+        ), dispatcherId);
+
+        // Missing both inventoryId and lotId on multi-product picking line -> IllegalArgumentException
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, null, null, null, null, null, null, null, multiOrder.id(), workerId, null,
+                List.of(new TaskLineRequest(null, null, null, null, null, null, 2))
+        ), dispatcherId));
+
+        TaskResponse multiPicking = taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 1, null, null, null, null, null, null, null, multiOrder.id(), workerId,
+                "Többtermékes kigyűjtés",
+                List.of(
+                        new TaskLineRequest(null, lotOneId, null, null, null, null, 3),
+                        new TaskLineRequest(stockTwo.inventoryItemId(), null, null, null, null, null, 2)
+                )
+        ), dispatcherId);
+        assertEquals(2, multiPicking.lines().size());
+        assertEquals(5, multiPicking.quantity());
+        assertEquals(product.getId(), multiPicking.productId());
+        assertEquals(DeliveryOrderStatus.IN_PICKING, deliveryOrderService.findById(multiOrder.id()).status());
+
+        taskService.accept(multiPicking.id(), workerId);
+        // Completing with wrong total quantity (4 instead of 5) must fail
+        assertThrows(IllegalArgumentException.class, () -> taskService.complete(
+                multiPicking.id(), new TaskCompleteRequest("S-F9-01", 4, null), workerId, Role.WORKER
+        ));
+        TaskResponse completedMultiPicking = taskService.complete(
+                multiPicking.id(), new TaskCompleteRequest("S-F9-01", 5, "Kész"), workerId, Role.WORKER
+        );
+        assertEquals(TaskStatus.COMPLETED, completedMultiPicking.status());
+        assertEquals(DeliveryOrderStatus.PICKED, deliveryOrderService.findById(multiOrder.id()).status());
+        assertEquals(7, inventoryItemRepository.findById(stockOne.inventoryItemId()).orElseThrow().getQuantity());
+        assertEquals(6, inventoryItemRepository.findById(stockTwo.inventoryItemId()).orElseThrow().getQuantity());
+
+        // Single-product picking with lines lacking inventoryId/lotId falls back to topLevelProduct
+        DeliveryOrderResponse fallbackOrder = deliveryOrderService.create(new DeliveryOrderCreateRequest(
+                "DO-2026-FALLBACK", "Fallback Kft.", null,
+                List.of(new DeliveryOrderItemRequest(product.getId(), null, 1))
+        ), dispatcherId);
+        TaskResponse fallbackPicking = taskService.create(new TaskCreateRequest(
+                TaskType.PICKING, 2, product.getId(), null, null, null, null, null, 1, fallbackOrder.id(), workerId, null,
+                List.of(new TaskLineRequest(null, null, null, null, null, null, 1))
+        ), dispatcherId);
+        assertEquals(1, fallbackPicking.quantity());
+
+        // Multi-product TRANSFER task (productId=null, quantity=null): 1 line via inventoryId, 1 line via lotId
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, null, null, null, null, null, null, null, null, workerId, null,
+                List.of(new TaskLineRequest(null, null, null, null, targetShelf.getId(), 0, 1))
+        ), dispatcherId));
+        TaskResponse multiTransfer = taskService.create(new TaskCreateRequest(
+                TaskType.TRANSFER, 2, null, null, null, null, null, null, null, null, workerId,
+                "Többtermékes áthelyezés",
+                List.of(
+                        new TaskLineRequest(stockOne.inventoryItemId(), null, null, null, targetShelf.getId(), 0, 2),
+                        new TaskLineRequest(null, lotTwoId, null, null, targetShelf.getId(), 1, 2)
+                )
+        ), dispatcherId);
+        assertEquals(2, multiTransfer.lines().size());
+        assertEquals(4, multiTransfer.quantity());
+        taskService.accept(multiTransfer.id(), workerId);
+        assertEquals(TaskStatus.COMPLETED, taskService.complete(
+                multiTransfer.id(), new TaskCompleteRequest("S-F9-02", 4, "Átrakva"), workerId, Role.WORKER
+        ).status());
+        assertEquals(2, inventoryItemRepository.findByShelfId(targetShelf.getId()).size());
+
+        // Multi-product PUTAWAY & SCRAP + unpaged query coverage
+        assertThrows(IllegalArgumentException.class, () -> taskService.create(new TaskCreateRequest(
+                TaskType.PUTAWAY, 3, null, null, null, null, null, null, null, null, workerId, null,
+                List.of(new TaskLineRequest(null, null, null, null, targetShelf.getId(), 2, 1))
+        ), dispatcherId));
+        TaskResponse multiPutaway = taskService.create(new TaskCreateRequest(
+                TaskType.PUTAWAY, 3, null, null, null, null, null, null, null, null, workerId, null,
+                List.of(
+                        new TaskLineRequest(null, lotOneId, null, null, targetShelf.getId(), 2, 1),
+                        new TaskLineRequest(stockTwo.inventoryItemId(), null, null, null, targetShelf.getId(), 2, 1)
+                )
+        ), dispatcherId);
+        assertEquals(2, multiPutaway.quantity());
+
+        TaskResponse multiScrap = taskService.create(new TaskCreateRequest(
+                TaskType.SCRAP, 4, null, null, null, null, null, null, null, null, workerId, null,
+                List.of(
+                        new TaskLineRequest(stockOne.inventoryItemId(), null, null, null, null, null, 1),
+                        new TaskLineRequest(stockTwo.inventoryItemId(), null, null, null, null, null, 1)
+                )
+        ), dispatcherId);
+        assertEquals(2, multiScrap.quantity());
+
+        // Unpaged findAll and findMyTasks + empty filter branch coverage
+        assertEquals(5, taskService.findAll(null, null, null, null, Pageable.unpaged()).content().size());
+        assertEquals(3, taskService.findMyTasks(workerId, null, Pageable.unpaged()).content().size());
+        assertEquals(0, taskService.findAll(TaskStatus.CANCELLED, null, null, null, PageRequest.of(0, 10)).totalElements());
+    }
 }

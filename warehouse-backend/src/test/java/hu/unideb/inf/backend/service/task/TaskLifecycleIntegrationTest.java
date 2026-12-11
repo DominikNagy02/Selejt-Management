@@ -297,6 +297,25 @@ class TaskLifecycleIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
+        // Mismatched completedQuantity (both smaller and larger than expected 3) is rejected with 400 and rolls back
+        mockMvc.perform(post("/api/v1/tasks/{id}/complete", taskId)
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"S-LC-01","completedQuantity":2}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
+        mockMvc.perform(post("/api/v1/tasks/{id}/complete", taskId)
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"S-LC-01","completedQuantity":5}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
         // Worker cancel without reason is rejected with 400
         mockMvc.perform(post("/api/v1/tasks/{id}/cancel", taskId)
                         .header(HttpHeaders.AUTHORIZATION, workerOneBearer))

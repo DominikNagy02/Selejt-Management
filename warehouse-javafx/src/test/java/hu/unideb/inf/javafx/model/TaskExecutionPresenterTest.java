@@ -150,12 +150,18 @@ class TaskExecutionPresenterTest {
         assertFalse(presenter.completeSelectedTask("S-04-12", "-3", null).join().success());
         assertFalse(presenter.completeSelectedTask("S-04-12", "abc", null).join().success());
 
+        var underQty = presenter.completeSelectedTask("S-04-12", "20", null).join();
+        assertFalse(underQty.success());
+        assertTrue(underQty.message().contains("25 db"));
+        assertTrue(underQty.message().contains("meg kell egyeznie"));
+
         var overQty = presenter.completeSelectedTask("S-04-12", "99", null).join();
         assertFalse(overQty.success());
         assertTrue(overQty.message().contains("25 db"));
+        assertTrue(overQty.message().contains("meg kell egyeznie"));
 
-        // Successful completion with lowercase shelf code and partial quantity (20 <= 25)
-        var completed = presenter.completeSelectedTask("  s-04-12 ", "20", "  Rendben  ").join();
+        // Successful completion with lowercase shelf code and exact quantity (25 == 25)
+        var completed = presenter.completeSelectedTask("  s-04-12 ", "25", "  Rendben  ").join();
         assertTrue(completed.success());
         assertNotNull(completed.task());
         assertEquals(TaskStatus.COMPLETED, completed.task().status());

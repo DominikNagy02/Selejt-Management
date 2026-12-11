@@ -19,7 +19,6 @@ public record TaskCreateRequest(
         @Max(ValidationConstants.MAX_PRIORITY)
         Integer priority,
 
-        @NotNull
         Long productId,
 
         Long inventoryId,
@@ -35,7 +34,7 @@ public record TaskCreateRequest(
         Integer toTierLevel,
 
         @Positive
-        int quantity,
+        Integer quantity,
 
         Long deliveryOrderId,
 

@@ -171,9 +171,9 @@ public class TaskExecutionPresenter {
                     TaskActionOutcome.fail("A teljesített mennyiségnek pozitív egész számnak kell lennie.")
             );
         }
-        if (selectedTask.quantity() > 0 && completedQuantity > selectedTask.quantity()) {
+        if (selectedTask.quantity() > 0 && completedQuantity != selectedTask.quantity()) {
             return CompletableFuture.completedFuture(
-                    TaskActionOutcome.fail("A teljesített mennyiség nem haladhatja meg a kért mennyiséget ("
+                    TaskActionOutcome.fail("A teljesített mennyiségnek meg kell egyeznie a feladat mennyiségével ("
                             + selectedTask.quantity() + " db).")
             );
         }

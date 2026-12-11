@@ -455,5 +455,24 @@ class CoreEnumAndDtoTest {
         assertEquals(maxLenReason, CancelRequest.resolveReason(maxLenReason, null));
         assertThrows(IllegalArgumentException.class, () -> CancelRequest.resolveReason(tooLongReason, null));
         assertThrows(IllegalArgumentException.class, () -> CancelRequest.resolveReason(null, new CancelRequest(tooLongReason)));
+
+        var line1 = new TaskLineRequest(1L, 10L, 1L, 0, null, null, 5);
+        var line2 = new TaskLineRequest(2L, 20L, 2L, 1, null, null, 8);
+        var multiTaskReq1 = new TaskCreateRequest(
+                TaskType.PICKING, 2, null, null, null, null, null, null, null, 1L, 2L, "Multi-product", List.of(line1, line2)
+        );
+        var multiTaskReq2 = new TaskCreateRequest(
+                TaskType.PICKING, 2, null, null, null, null, null, null, null, 1L, 2L, "Multi-product", List.of(line1, line2)
+        );
+        var multiTaskReqDiff = new TaskCreateRequest(
+                TaskType.TRANSFER, 3, null, null, null, null, null, null, null, null, null, null, List.of(line1)
+        );
+        assertTrue(validator.validate(multiTaskReq1).isEmpty());
+        assertRecordBasics(multiTaskReq1, multiTaskReq2, multiTaskReqDiff);
+
+        var invalidQtyTaskReq = new TaskCreateRequest(
+                TaskType.PICKING, 2, null, null, null, null, null, null, 0, null, null, null, List.of(line1)
+        );
+        assertFalse(validator.validate(invalidQtyTaskReq).isEmpty());
     }
 }
