@@ -123,7 +123,7 @@ public class ZoneService {
                 active
         );
         ZoneEntity saved = zoneRepository.save(entity);
-        auditService.recordEvent("ZONE", saved.getId(), "CREATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("ZONE", saved.getId(), "CREATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -152,7 +152,7 @@ public class ZoneService {
             entity.setActive(request.active());
         }
         ZoneEntity saved = zoneRepository.save(entity);
-        auditService.recordEvent("ZONE", saved.getId(), "UPDATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("ZONE", saved.getId(), "UPDATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 
@@ -161,7 +161,7 @@ public class ZoneService {
         ZoneEntity entity = getZoneOrThrow(id);
         entity.setActive(false);
         ZoneEntity saved = zoneRepository.save(entity);
-        auditService.recordEvent("ZONE", saved.getId(), "DEACTIVATED", "code=" + saved.getCode(), currentActorId());
+        auditService.recordEvent("ZONE", saved.getId(), "DEACTIVATE", "code=" + saved.getCode(), currentActorId());
         return toResponse(saved);
     }
 

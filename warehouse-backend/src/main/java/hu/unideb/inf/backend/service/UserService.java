@@ -3,6 +3,8 @@ package hu.unideb.inf.backend.service;
 import hu.unideb.inf.backend.model.entity.UserEntity;
 import hu.unideb.inf.backend.repository.UserRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
+import hu.unideb.inf.backend.service.masterdata.PageMapper;
+import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.UserCreateRequest;
 import hu.unideb.inf.core.dto.UserResponse;
 import hu.unideb.inf.core.dto.UserUpdateRequest;
@@ -10,6 +12,7 @@ import hu.unideb.inf.core.enums.Role;
 import hu.unideb.inf.core.exception.DuplicateResourceException;
 import hu.unideb.inf.core.exception.ForbiddenOperationException;
 import hu.unideb.inf.core.exception.ResourceNotFoundException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -43,21 +46,28 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public List<UserResponse> getUsers(String search, Role role) {
+    public PageResponse<UserResponse> getUsers(String search, Role role, Pageable pageable) {
+        boolean hasSearch = search != null && !search.isBlank();
+        if (!hasSearch && role == null && pageable != null && pageable.isPaged()) {
+            return PageMapper.fromPage(userRepository.findAll(pageable).map(UserService::toResponse));
+        }
+
         List<UserEntity> users = (role != null)
                 ? userRepository.findByRole(role)
                 : userRepository.findAll();
 
-        if (search == null || search.isBlank()) {
-            return users.stream().map(UserService::toResponse).toList();
+        List<UserResponse> filtered;
+        if (!hasSearch) {
+            filtered = users.stream().map(UserService::toResponse).toList();
+        } else {
+            String term = search.trim().toLowerCase(Locale.ROOT);
+            filtered = users.stream()
+                    .filter(user -> user.getUsername().toLowerCase(Locale.ROOT).contains(term)
+                            || user.getFullName().toLowerCase(Locale.ROOT).contains(term))
+                    .map(UserService::toResponse)
+                    .toList();
         }
-
-        String term = search.trim().toLowerCase(Locale.ROOT);
-        return users.stream()
-                .filter(user -> user.getUsername().toLowerCase(Locale.ROOT).contains(term)
-                        || user.getFullName().toLowerCase(Locale.ROOT).contains(term))
-                .map(UserService::toResponse)
-                .toList();
+        return PageMapper.paginate(filtered, pageable);
     }
 
     @Transactional(readOnly = true)

@@ -11,6 +11,7 @@ import hu.unideb.inf.backend.repository.StockMovementRepository;
 import hu.unideb.inf.backend.repository.StockMovementRepository.MovementTypeAggregate;
 import hu.unideb.inf.backend.repository.UserRepository;
 import hu.unideb.inf.backend.service.masterdata.PageMapper;
+import hu.unideb.inf.core.dto.AuditEventResponse;
 import hu.unideb.inf.core.dto.AuditLogResponse;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.enums.MovementType;

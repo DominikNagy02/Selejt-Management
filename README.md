@@ -24,7 +24,7 @@ A **Smart Raktárkezelő Rendszer (Smart WMS)** egy vállalati szintű, elosztot
   - **Raktáros Asztali Terminál**: Fizikai munkát végzőknek optimalizált, gyorsbillentyű- (`F1–F12`, `ENTER`, `ESCAPE`) és vonalkód-központú asztali alkalmazás (JavaFX 17), amely alapértelmezetten az élő REST API-hoz csatlakozik JWT hitelesítéssel (opcionális offline demó kapcsolóval).
 - **🛡️ Biztonság, Hibakezelés és Audit**:
   - **Spring Security 6 + állapotmentes JWT + metódusszintű `@PreAuthorize` RBAC** (`ADMIN`, `DISPATCHER`, `WORKER`), CSRF-védett Web Admin űrlap-bejelentkezés és POST kijelentkezés, OWASP-kompatibilis egységes 401 válasz.
-  - Egységes **RFC 7807 `ProblemDetail`** hibaválaszok (`GlobalExceptionHandler`), optimista zárolás (`@Version`), `@EntityGraph`/DB-szintű lekérdezések (N+1 mentes) és Flyway adatbázis-migrációk (`V1–V5` + `V6` gazdag demó seed).
+  - Egységes **RFC 7807 `ProblemDetail`** hibaválaszok (`GlobalExceptionHandler`), optimista zárolás (`@Version`), `@EntityGraph`/DB-szintű lekérdezések (N+1 mentes) és Flyway adatbázis-migrációk (`V1–V5`, `V7–V9` + `V6` gazdag demó seed).
   - Teljes körű készletmozgási és adminisztrációs/biztonsági audit naplózás (`stock_movements`, `audit_events`) + aggregált riportok és OpenPDF export.
 
 ---
@@ -48,7 +48,7 @@ graph TD
     end
 
     subgraph Perzisztencia ["🗄️ Adatbázis"]
-        DB[("H2 fájlalapú (local, default) / MySQL 8+ (dev) / H2 mem (test) · Flyway V1–V6")]
+        DB[("H2 fájlalapú (local, default) / MySQL 8+ (dev) / H2 mem (test) · Flyway V1–V9")]
     end
 
     subgraph Központi ["📁 Központi Shared & Core"]
@@ -70,7 +70,7 @@ graph TD
 ### Modulok felépítése:
 * **`shared/`**: Keretrendszer-független központi modul (közös validációs konstansok és sémák).
 * **`warehouse-core`**: Keretrendszer-független Java közös modul (DTO-k, enumok és üzleti kivételek, JaCoCo ≥ 80%).
-* **`warehouse-backend`**: Központi Spring Boot 3 backend (REST API, Spring Security 6 + JWT + RBAC, üzleti logika, Flyway `V1–V5` + `V6` seed, JPA entitások/repository-k, audit & riportok, OpenPDF export, Thymeleaf élő admin felület).
+* **`warehouse-backend`**: Központi Spring Boot 3 backend (REST API, Spring Security 6 + JWT + RBAC, üzleti logika, Flyway `V1–V5` + `V7–V9` + `V6` seed, JPA entitások/repository-k, audit & riportok, OpenPDF export, Thymeleaf élő admin felület).
 * **`warehouse-javafx`**: Önálló JavaFX 17 asztali terminál alkalmazás a raktári dolgozók számára (bejelentkezés, bevételezés + polcajánlás, feladat-végrehajtás polckód-ellenőrzéssel, készletáthelyezés).
 
 ---
@@ -82,11 +82,11 @@ graph TD
 | **Nyelv** | Java 17 LTS | Modern nyelvi elemek (`record`, pattern matching, switch expressions) |
 | **Backend** | Spring Boot 3.2.5 | Spring Web MVC, Spring Security 6, JJWT 0.12.6, Spring Data JPA, Validation |
 | **Adatbázis** | H2 & MySQL 8+ | `local` (alapértelmezett): fájlalapú H2 (`./data/smartwms.mv.db`, MySQL mód); `dev`: MySQL 8+; `test`: in-memory H2; `ddl-auto: validate` |
-| **Migráció** | Flyway | Verziózott SQL séma (`V1–V5`: 13 tábla, FK/CHECK megszorítások, indexek; `db/seed/V6`: gazdag demó adatok `local`/`dev` profilban) |
+| **Migráció** | Flyway | Verziózott SQL séma (`V1–V5`, `V7–V9`: 13 tábla, `requires_expiry`, `ON DELETE RESTRICT` FK/CHECK megszorítások, indexek; `db/seed/V6`: gazdag demó adatok `local`/`dev` profilban) |
 | **Web UI** | Thymeleaf 3 & Bootstrap 5 | Reszponzív szerveroldali adminisztrációs felület (`/admin`) + OpenPDF 1.3.39 |
 | **Desktop UI** | OpenJFX (JavaFX) 17.0.6 | Asztali terminál FXML felületekkel és `HttpClient` alapú aszinkron REST klienssel |
 | **Build & QA** | Apache Maven 3.9+ & JaCoCo | Multi-module wrapper (`mvnw`), kötelező ≥ 80% utasítás- és elágazás-lefedettség |
-| **Tesztelés** | JUnit 5, Mockito & MockMvc | **395 automatizált teszt** (`warehouse-core`: 6, `warehouse-backend`: 321, `warehouse-javafx`: 68) |
+| **Tesztelés** | JUnit 5, Mockito & MockMvc | **406 automatizált teszt** (`warehouse-core`: 7, `warehouse-backend`: 330, `warehouse-javafx`: 69) |
 
 ---
 
@@ -95,7 +95,7 @@ graph TD
 ### REST API (`/api/v1`)
 | Terület | Végpontok | Jogosultság |
 | :--- | :--- | :--- |
-| **Hitelesítés & Felhasználók** | `POST /api/v1/auth/login`, `GET/POST /api/v1/users`, `PUT /api/v1/users/{id}` | Publikus (`/login`), `ADMIN` (`/users`) |
+| **Hitelesítés & Felhasználók** | `POST /api/v1/auth/login`, `GET/POST /api/v1/users` (`PageResponse`), `PUT /api/v1/users/{id}` | Publikus (`/login`), `ADMIN` (`/users`) |
 | **Raktárak & Zónák** | `GET/POST /api/v1/{warehouses,zones}`, `GET/PUT /{id}`, `PATCH /{id}/deactivate` | `GET`: `ADMIN`/`DISPATCHER`, írás: `ADMIN` |
 | **Polcok & Termékek** | `GET/POST /api/v1/{shelves,products}`, `GET /code/{code}`, `/sku/{sku}`, `/barcode/{barcode}`, `PUT`, `PATCH /deactivate` | `GET`: minden szerepkör, írás: `ADMIN` |
 | **Készletkezelés** | `GET /api/v1/inventory`, `POST /inbound`, `GET /suggest-shelf`, `POST /transfer`, `POST /scrap` | `ADMIN`/`DISPATCHER`/`WORKER` (`/scrap`: `ADMIN`/`DISPATCHER`) |
@@ -106,8 +106,8 @@ graph TD
 ### Web Admin Portál (`/admin/**`)
 - `GET /login`, `POST /logout` – Spring Security űrlap-bejelentkezés és CSRF-védett kijelentkezés.
 - `GET /admin`, `GET /admin/dashboard` – Vezetői dashboard (kihasználtság, zónaterhelés, kritikus készlet-, lejárati és alacsony-készlet riasztások).
-- `GET/POST /admin/products` – Terméktörzs katalógus, keresés, magyar zónaszűrés, létrehozás/szerkesztés.
-- `GET/POST /admin/warehouses` – Raktár–zóna–polc hierarchia, telítettségi sávok (`<70%`, `70–90%`, `>90%`), űrlapok, aktiválás/inaktiválás.
+- `GET/POST /admin/products` – Terméktörzs katalógus, keresés, magyar zónaszűrés (`ADMIN` + `DISPATCHER`), létrehozás/szerkesztés (`ADMIN`).
+- `GET/POST /admin/warehouses` – Raktár–zóna–polc hierarchia, telítettségi sávok (`<70%`, `70–90%`, `>90%`) (`ADMIN` + `DISPATCHER`), űrlapok és aktiválás/inaktiválás (`ADMIN`).
 - `GET/POST /admin/inventory`, `/admin/inventory/new`, `/admin/scrap` – Élő leltár, bevételezés polcajánlással, lejárt tételek és selejtezés.
 - `GET /admin/audit`, `GET/POST /admin/users`, `GET /admin/reports/{inventory-pdf,print-sheet}` – Szűrhető audit napló, felhasználókezelés (`ADMIN`), UTF-8 PDF és nyomtatható leltárív.
 
@@ -118,7 +118,7 @@ graph TD
 ### Előfeltételek
 - **Java Development Kit (JDK)**: OpenJDK 17 vagy újabb (`JAVA_HOME` JDK 17-re állítva)
 - **Apache Maven**: nem kötelező – a repóban lévő Maven Wrapper (`mvnw` / `mvnw.cmd`) automatikusan használható
-- **MySQL 8+**: csak opcionális, ha a `dev` profillal szeretnéd futtatni; az alapértelmezett **`local`** profil külső adatbázis nélkül, beágyazott fájlalapú H2-vel (`./data/smartwms.mv.db`) indul és automatikusan betölti a `V1–V6` demó adatokat!
+- **MySQL 8+**: csak opcionális, ha a `dev` profillal szeretnéd futtatni; az alapértelmezett **`local`** profil külső adatbázis nélkül, beágyazott fájlalapú H2-vel (`./data/smartwms.mv.db`) indul és automatikusan betölti a `V1–V9` (köztük `V6` seed) adatokat!
 
 ### 1. Projekt fordítása, tesztelése és JaCoCo ellenőrzés
 ```powershell
@@ -166,7 +166,7 @@ Egy második terminálablakban (miközben a backend fut a `http://localhost:8080
 
 | Kulcs / Környezeti változó | Alapérték | Leírás |
 | :--- | :--- | :--- |
-| `spring.profiles.default` | `local` | Alapértelmezett profil: fájlalapú H2 (`./data/smartwms.mv.db`) + `V1–V6` seed |
+| `spring.profiles.default` | `local` | Alapértelmezett profil: fájlalapú H2 (`./data/smartwms.mv.db`) + `V1–V9` (`V6` seed) |
 | `wms.picking.strategy` | `FEFO` | Kiadási stratégia: `FIFO` vagy `FEFO` |
 | `wms.reservation.timeout-minutes` | `30` | Soft-reservation lejárati ideje percben |
 | `wms.timezone` | `Europe/Budapest` | Rendszeridőzóna (`ClockConfig`) |
@@ -176,14 +176,14 @@ Egy második terminálablakban (miközben a backend fut a `http://localhost:8080
 
 ---
 
-## 🗺️ Útiterv (Roadmap) *(Frissítve: 2026-12-07)*
+## 🗺️ Útiterv (Roadmap) *(Frissítve: 2026-12-11)*
 
 | Funkció | Állapot (Backend) | Állapot (Frontend) | Prioritás |
 | :--- | :--- | :--- | :--- |
 | **Rendszertervezés & Specifikáció** | ☑️ Kész | ☑️ Kész | Magas |
 | **Multi-module Maven Architektúra** | ☑️ Kész (`shared`, `core`, `backend`, `javafx`) | ☑️ Kész | Magas |
 | **Egységes hibakezelés (RFC 7807 ProblemDetail)** | ☑️ Kész (400/401/403/404/405/409/500 + OWASP auth + optimistic lock) | ☑️ Kész (JavaFX `ProblemDetailParser` + Web flash/űrlap hibák) | Magas |
-| **Adatbázis Séma & Migrációk (Flyway)** | ☑️ Kész (`V1–V5` + gazdag `V6` seed, `local` H2 + `dev` MySQL) | — | Magas |
+| **Adatbázis Séma & Migrációk (Flyway)** | ☑️ Kész (`V1–V5`, `V7–V9` + gazdag `V6` seed, `local` H2 + `dev` MySQL) | — | Magas |
 | **Felhasználókezelés & Hitelesítés (JWT / RBAC)** | ☑️ Kész (C5–C7 + F11 `@PreAuthorize`, `AuthenticatedUserProvider`, RBAC tesztek) | ☑️ Kész (Web `/login` + CSRF POST `/logout` + `/admin/users`; JavaFX JWT login) | Magas |
 | **Törzsadat-kezelés (Raktárak, Zónák, Polcok)** | ☑️ Kész (CRUD, inaktiválás, lapozás, kódkeresés, audit, N+1 optimalizálás) | ☑️ Kész (Web `/admin/warehouses` élő hierarchia, telítettség, CRUD) | Magas |
 | **Terméktörzs & Vonalkódkezelés** | ☑️ Kész (CRUD, SKU/vonalkód/név keresés, lapozás, audit) | ☑️ Kész (Web `/admin/products` élő CRUD + JavaFX vonalkód-keresés) | Magas |
@@ -198,7 +198,7 @@ Egy második terminálablakban (miközben a backend fut a `http://localhost:8080
 | **Audit Naplózás & Mozgástörténet** | ☑️ Kész (`AuditService`, `stock_movements` + `audit_events`, DB-szintű szűrés) | ☑️ Kész (Web `/admin/audit` élő szűrhető mozgásnapló) | Közepes |
 | **Leltározás & PDF Riport Export** | ☑️ Kész (`/inventory-summary`, `/movement-history`, `/inventory-pdf` RBAC-kal) | ☑️ Kész (Web UTF-8 PDF export `ő`/`ű` támogatással + nyomtatható ív) | Alacsony |
 | **Vonalkód-olvasó & Gyorsbillentyűk** | — | ☑️ Kész (JavaFX FX0–FX6: `BarcodeScannerBuffer`, `ShortcutRouter`, `ShelfScanVerifier`) | Alacsony |
-| **Automatizált Tesztelés (JaCoCo ≥ 80%)** | ☑️ Aktív – **327 teszt** (`core`: 6, `backend`: 321, JaCoCo ≥ 80%) | ☑️ Aktív – **68 JavaFX teszt** + Web MockMvc & élő E2E füstteszt (összesen **395 teszt**) | Magas |
+| **Automatizált Tesztelés (JaCoCo ≥ 80%)** | ☑️ Aktív – **337 teszt** (`core`: 7, `backend`: 330, JaCoCo ≥ 80%) | ☑️ Aktív – **69 JavaFX teszt** + Web MockMvc/RBAC & élő E2E füstteszt (összesen **406 teszt**) | Magas |
 | **Külső ERP / Csomagküldő Integráció** | ❔ Ötlet | ❔ Ötlet | Alacsony |
 
 ---

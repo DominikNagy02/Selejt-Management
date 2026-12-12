@@ -3,6 +3,7 @@ package hu.unideb.inf.backend.service;
 import hu.unideb.inf.backend.model.entity.UserEntity;
 import hu.unideb.inf.backend.repository.UserRepository;
 import hu.unideb.inf.backend.service.audit.AuditService;
+import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.UserCreateRequest;
 import hu.unideb.inf.core.dto.UserResponse;
 import hu.unideb.inf.core.dto.UserUpdateRequest;
@@ -16,6 +17,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -63,10 +67,53 @@ class UserServiceTest {
         when(userRepository.findAll()).thenReturn(List.of(admin, worker1, worker2));
         when(userRepository.findByRole(Role.WORKER)).thenReturn(List.of(worker1, worker2));
 
-        assertEquals(3, userService.getUsers(null, null).size());
-        assertEquals(2, userService.getUsers("   ", Role.WORKER).size());
-        assertEquals(List.of("worker1"), userService.getUsers("kov", null).stream().map(UserResponse::username).toList());
-        assertEquals(List.of("szabo"), userService.getUsers("SZAB", Role.WORKER).stream().map(UserResponse::username).toList());
+        PageResponse<UserResponse> allUnpaged = userService.getUsers(null, null, Pageable.unpaged());
+        assertEquals(3, allUnpaged.content().size());
+        assertEquals(3L, allUnpaged.totalElements());
+
+        PageResponse<UserResponse> allNullPageable = userService.getUsers(null, null, null);
+        assertEquals(3, allNullPageable.content().size());
+
+        PageResponse<UserResponse> workersUnpaged = userService.getUsers("   ", Role.WORKER, Pageable.unpaged());
+        assertEquals(2, workersUnpaged.content().size());
+
+        PageResponse<UserResponse> workersPaged = userService.getUsers(null, Role.WORKER, PageRequest.of(0, 1));
+        assertEquals(1, workersPaged.content().size());
+        assertEquals(2L, workersPaged.totalElements());
+        assertEquals(2, workersPaged.totalPages());
+        assertTrue(workersPaged.first());
+        assertFalse(workersPaged.last());
+
+        assertEquals(
+                List.of("worker1"),
+                userService.getUsers("kov", null, Pageable.unpaged()).content().stream().map(UserResponse::username).toList()
+        );
+        assertEquals(
+                List.of("szabo"),
+                userService.getUsers("SZAB", Role.WORKER, Pageable.unpaged()).content().stream().map(UserResponse::username).toList()
+        );
+    }
+
+    @Test
+    void paginatesUsersAtDatabaseLevelWhenUnfilteredAndPaged() {
+        UserEntity admin = buildUser(1L, "admin", "Rendszer Admin", Role.ADMIN, true);
+        UserEntity worker1 = buildUser(2L, "worker1", "Kovács Béla", Role.WORKER, true);
+        Pageable pageable = PageRequest.of(0, 2);
+
+        when(userRepository.findAll(pageable)).thenReturn(new PageImpl<>(List.of(admin, worker1), pageable, 5));
+
+        PageResponse<UserResponse> page = userService.getUsers(null, null, pageable);
+        assertEquals(2, page.content().size());
+        assertEquals(0, page.page());
+        assertEquals(2, page.size());
+        assertEquals(5L, page.totalElements());
+        assertEquals(3, page.totalPages());
+        assertTrue(page.first());
+        assertFalse(page.last());
+
+        PageResponse<UserResponse> blankSearchPage = userService.getUsers("   ", null, pageable);
+        assertEquals(2, blankSearchPage.content().size());
+        verify(userRepository, never()).findAll();
     }
 
     @Test

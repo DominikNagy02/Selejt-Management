@@ -137,7 +137,7 @@ class ShelfServiceTest {
         assertEquals(100L, created.id());
         assertEquals("S-01-01", created.code());
         assertTrue(created.active());
-        verify(auditService).recordEvent("SHELF", 100L, "CREATED", "code=S-01-01", 42L);
+        verify(auditService).recordEvent("SHELF", 100L, "CREATE", "code=S-01-01", 42L);
 
         when(shelfRepository.existsByCode("S-01-02")).thenReturn(false);
         ShelfResponse inactive = shelfService.create(new ShelfRequest(

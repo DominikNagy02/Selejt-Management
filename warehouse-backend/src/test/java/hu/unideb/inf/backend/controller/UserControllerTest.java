@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import hu.unideb.inf.backend.config.SecurityConfig;
 import hu.unideb.inf.backend.security.JwtTokenService;
 import hu.unideb.inf.backend.service.UserService;
+import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.dto.UserCreateRequest;
 import hu.unideb.inf.core.dto.UserResponse;
 import hu.unideb.inf.core.dto.UserUpdateRequest;
@@ -18,6 +19,8 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -29,6 +32,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -91,7 +95,8 @@ class UserControllerTest {
         String adminToken = jwtTokenService.generateToken("admin", Role.ADMIN);
         UserResponse workerDto = new UserResponse(2L, "worker", "Kovács Béla", Role.WORKER, true, NOW, NOW);
 
-        when(userService.getUsers("kov", Role.WORKER)).thenReturn(List.of(workerDto));
+        when(userService.getUsers(eq("kov"), eq(Role.WORKER), any(Pageable.class)))
+                .thenReturn(new PageResponse<>(List.of(workerDto), 0, 20, 1, 1, true, true));
         when(userService.getUserById(2L)).thenReturn(workerDto);
         when(userService.createUser(any(UserCreateRequest.class)))
                 .thenReturn(new UserResponse(3L, "newuser", "Új Dolgozó", Role.DISPATCHER, true, NOW, NOW));
@@ -103,8 +108,13 @@ class UserControllerTest {
                         .param("role", "WORKER")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].username").value("worker"))
-                .andExpect(jsonPath("$[0].role").value("WORKER"));
+                .andExpect(jsonPath("$.content[0].username").value("worker"))
+                .andExpect(jsonPath("$.content[0].role").value("WORKER"))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20));
+
+        verify(userService).getUsers("kov", Role.WORKER, PageRequest.of(0, 20));
 
         mockMvc.perform(get("/api/v1/users/2")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))

@@ -24,7 +24,7 @@
             <h3 class="fw-bold text-dark mb-0">Terméktörzs Katalógus</h3>
             <p class="text-muted small mb-0">Termékek és zónakövetelmények karbantartása (FR-02)</p>
         </div>
-        <div>
+        <div th:if="${canManageMasterData == null or canManageMasterData}">
             <a th:href="@{/admin/products/new}" class="btn btn-primary btn-sm">
                 <i class="bi bi-plus-lg me-1"></i> Új Termék
             </a>
@@ -78,7 +78,7 @@
                         <th scope="col">Térfogat (m³)</th>
                         <th scope="col">Min. készlet</th>
                         <th scope="col">Státusz</th>
-                        <th scope="col" class="text-end">Műveletek</th>
+                        <th scope="col" class="text-end" th:if="${canManageMasterData == null or canManageMasterData}">Műveletek</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -121,7 +121,7 @@
                             <span th:if="${p.active}" class="badge bg-success-subtle text-success">Aktív</span>
                             <span th:unless="${p.active}" class="badge bg-secondary-subtle text-muted">Inaktív</span>
                         </td>
-                        <td class="text-end">
+                        <td class="text-end" th:if="${canManageMasterData == null or canManageMasterData}">
                             <a th:href="@{/admin/products/{id}/edit(id=${p.id})}"
                                class="btn btn-outline-secondary btn-sm"
                                title="Szerkesztés">
@@ -130,7 +130,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(products)}">
-                        <td colspan="9" class="text-center py-5 text-muted">
+                        <td th:attr="colspan=${(canManageMasterData == null or canManageMasterData) ? 9 : 8}" class="text-center py-5 text-muted">
                             <i class="bi bi-inbox fs-2 d-block mb-2"></i>
                             Nincs a megadott keresési feltételeknek megfelelő termék a törzsben.
                         </td>

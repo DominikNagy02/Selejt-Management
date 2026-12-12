@@ -10,6 +10,7 @@ import hu.unideb.inf.core.enums.StorageType;
 import hu.unideb.inf.core.enums.TaskStatus;
 import hu.unideb.inf.core.enums.TaskType;
 import hu.unideb.inf.core.enums.ZoneType;
+import hu.unideb.inf.shared.schemas.ValidationConstants;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -20,11 +21,14 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoreEnumAndDtoTest {
@@ -394,5 +398,81 @@ class CoreEnumAndDtoTest {
         var pageDiff = new PageResponse<>(List.of(userResDiff), 1, 10, 2L, 1, false, true);
         assertEquals(1, page1.content().size());
         assertRecordBasics(page1, page2, pageDiff);
+    }
+
+    @Test
+    void auditEventMovementReportCancelAndMultiProductTaskDtosValidateAndBehaveCorrectly() {
+        Instant now = Instant.now();
+        Instant from = now.minusSeconds(3600);
+
+        var event1 = new AuditEventResponse(1L, "TASK", 10L, "COMPLETE", "Completed", 2L, "worker1", now);
+        var event2 = new AuditEventResponse(1L, "TASK", 10L, "COMPLETE", "Completed", 2L, "worker1", now);
+        var eventDiff = new AuditEventResponse(2L, "DELIVERY_ORDER", 20L, "CANCEL", "Cancelled", 1L, "admin", now);
+        assertEquals("TASK", event1.entityType());
+        assertRecordBasics(event1, event2, eventDiff);
+
+        var summary1 = new MovementHistoryReportResponse.MovementTypeSummary(3L, 45L);
+        var summary2 = new MovementHistoryReportResponse.MovementTypeSummary(3L, 45L);
+        var summaryDiff = new MovementHistoryReportResponse.MovementTypeSummary(1L, 10L);
+        assertRecordBasics(summary1, summary2, summaryDiff);
+
+        var auditLog = new AuditLogResponse(
+                1L, MovementType.INBOUND, 1L, "SKU-001", "Termék", 1L,
+                null, null, null, 1L, "A-01-01", 0, 25, "Bevételezés", null, 1L, "admin", now
+        );
+        var movementPage = new PageResponse<>(List.of(auditLog), 0, 20, 1L, 1, true, true);
+        var report1 = new MovementHistoryReportResponse(
+                from, now, 3L, 45L, Map.of(MovementType.INBOUND, summary1), movementPage
+        );
+        var report2 = new MovementHistoryReportResponse(
+                from, now, 3L, 45L, Map.of(MovementType.INBOUND, summary2), movementPage
+        );
+        var reportDiff = new MovementHistoryReportResponse(
+                from, now, 1L, 10L, Map.of(MovementType.SCRAP, summaryDiff),
+                new PageResponse<>(List.of(), 0, 20, 0L, 0, true, true)
+        );
+        assertEquals(45L, report1.totalQuantity());
+        assertRecordBasics(report1, report2, reportDiff);
+
+        var cancel1 = new CancelRequest("Megrendelő kérésére");
+        var cancel2 = new CancelRequest("Megrendelő kérésére");
+        var cancelDiff = new CancelRequest("Készlethiány");
+        assertTrue(validator.validate(cancel1).isEmpty());
+        assertTrue(validator.validate(new CancelRequest(null)).isEmpty());
+        assertRecordBasics(cancel1, cancel2, cancelDiff);
+
+        String maxLenReason = "a".repeat(ValidationConstants.REASON_MAX_LENGTH);
+        String tooLongReason = "a".repeat(ValidationConstants.REASON_MAX_LENGTH + 1);
+        assertTrue(validator.validate(new CancelRequest(maxLenReason)).isEmpty());
+        assertFalse(validator.validate(new CancelRequest(tooLongReason)).isEmpty());
+
+        assertEquals("Query indok", CancelRequest.resolveReason("Query indok", new CancelRequest("Body indok")));
+        assertEquals("Body indok", CancelRequest.resolveReason("   ", new CancelRequest("Body indok")));
+        assertEquals("Body indok", CancelRequest.resolveReason(null, new CancelRequest("Body indok")));
+        assertNull(CancelRequest.resolveReason(null, null));
+        assertEquals("   ", CancelRequest.resolveReason("   ", null));
+        assertNull(CancelRequest.resolveReason(null, new CancelRequest(null)));
+        assertEquals(maxLenReason, CancelRequest.resolveReason(maxLenReason, null));
+        assertThrows(IllegalArgumentException.class, () -> CancelRequest.resolveReason(tooLongReason, null));
+        assertThrows(IllegalArgumentException.class, () -> CancelRequest.resolveReason(null, new CancelRequest(tooLongReason)));
+
+        var line1 = new TaskLineRequest(1L, 10L, 1L, 0, null, null, 5);
+        var line2 = new TaskLineRequest(2L, 20L, 2L, 1, null, null, 8);
+        var multiTaskReq1 = new TaskCreateRequest(
+                TaskType.PICKING, 2, null, null, null, null, null, null, null, 1L, 2L, "Multi-product", List.of(line1, line2)
+        );
+        var multiTaskReq2 = new TaskCreateRequest(
+                TaskType.PICKING, 2, null, null, null, null, null, null, null, 1L, 2L, "Multi-product", List.of(line1, line2)
+        );
+        var multiTaskReqDiff = new TaskCreateRequest(
+                TaskType.TRANSFER, 3, null, null, null, null, null, null, null, null, null, null, List.of(line1)
+        );
+        assertTrue(validator.validate(multiTaskReq1).isEmpty());
+        assertRecordBasics(multiTaskReq1, multiTaskReq2, multiTaskReqDiff);
+
+        var invalidQtyTaskReq = new TaskCreateRequest(
+                TaskType.PICKING, 2, null, null, null, null, null, null, 0, null, null, null, List.of(line1)
+        );
+        assertFalse(validator.validate(invalidQtyTaskReq).isEmpty());
     }
 }

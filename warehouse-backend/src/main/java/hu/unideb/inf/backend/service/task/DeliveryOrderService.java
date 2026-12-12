@@ -176,7 +176,7 @@ public class DeliveryOrderService {
         }
 
         DeliveryOrderEntity saved = deliveryOrderRepository.saveAndFlush(order);
-        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CREATED", "doNumber=" + saved.getDoNumber(), createdBy);
+        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CREATE", "doNumber=" + saved.getDoNumber(), createdBy);
         return toResponse(saved);
     }
 
@@ -220,13 +220,13 @@ public class DeliveryOrderService {
                 task.setCancelReason(taskCancelReason);
                 task.setCancelledAt(now);
                 taskRepository.saveAndFlush(task);
-                auditService.recordEvent("TASK", task.getId(), "CANCELLED", taskCancelReason, performedBy);
+                auditService.recordEvent("TASK", task.getId(), "CANCEL", taskCancelReason, performedBy);
             }
         }
 
         order.setStatus(DeliveryOrderStatus.CANCELLED);
         DeliveryOrderEntity saved = deliveryOrderRepository.saveAndFlush(order);
-        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CANCELLED", normalizedReason, performedBy);
+        auditService.recordEvent("DELIVERY_ORDER", saved.getId(), "CANCEL", normalizedReason, performedBy);
         return toResponse(saved);
     }
 

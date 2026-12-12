@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -46,6 +47,8 @@ public interface TaskRepository
     Optional<TaskEntity> findByIdWithDetails(@Param("id") Long id);
 
     List<TaskEntity> findByStatus(TaskStatus status);
+
+    long countByStatusIn(Collection<TaskStatus> statuses);
 
     List<TaskEntity> findByStatusAndPriority(TaskStatus status, int priority);
 

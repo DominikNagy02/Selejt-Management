@@ -13,6 +13,9 @@ import hu.unideb.inf.core.exception.ResourceNotFoundException;
 import hu.unideb.inf.core.exception.WmsBusinessException;
 import hu.unideb.inf.shared.schemas.ValidationConstants;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -35,13 +38,16 @@ public class AdminWarehouseController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public String listWarehouses(Model model) {
         populateLayoutAttributes(model);
+        model.addAttribute("canManageMasterData", canManageMasterData());
         model.addAttribute("warehouses", adminViewFacade.getWarehouseHierarchy());
         return "admin/warehouses/list";
     }
 
     @GetMapping("/new")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showCreateWarehouseForm(Model model) {
         populateLayoutAttributes(model);
         model.addAttribute("warehouseRequest", new WarehouseRequest("", "", "", true));
@@ -51,6 +57,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public String createWarehouse(
             @Valid @ModelAttribute("warehouseRequest") WarehouseRequest warehouseRequest,
             BindingResult bindingResult,
@@ -76,6 +83,7 @@ public class AdminWarehouseController {
     }
 
     @GetMapping("/{id}/edit")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showEditWarehouseForm(
             @PathVariable("id") Long id,
             Model model,
@@ -100,6 +108,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public String updateWarehouse(
             @PathVariable("id") Long id,
             @Valid @ModelAttribute("warehouseRequest") WarehouseRequest warehouseRequest,
@@ -126,6 +135,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/{id}/toggle")
+    @PreAuthorize("hasRole('ADMIN')")
     public String toggleWarehouseActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
         try {
             WarehouseResponse updated = adminViewFacade.toggleWarehouseActive(id);
@@ -138,6 +148,7 @@ public class AdminWarehouseController {
     }
 
     @GetMapping("/zones/new")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showCreateZoneForm(
             @RequestParam(name = "warehouseId", required = false) Long warehouseId,
             Model model) {
@@ -147,6 +158,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/zones")
+    @PreAuthorize("hasRole('ADMIN')")
     public String createZone(
             @Valid @ModelAttribute("zoneRequest") ZoneRequest zoneRequest,
             BindingResult bindingResult,
@@ -168,6 +180,7 @@ public class AdminWarehouseController {
     }
 
     @GetMapping("/zones/{id}/edit")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showEditZoneForm(
             @PathVariable("id") Long id,
             Model model,
@@ -191,6 +204,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/zones/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public String updateZone(
             @PathVariable("id") Long id,
             @Valid @ModelAttribute("zoneRequest") ZoneRequest zoneRequest,
@@ -213,6 +227,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/zones/{id}/toggle")
+    @PreAuthorize("hasRole('ADMIN')")
     public String toggleZoneActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
         try {
             ZoneResponse updated = adminViewFacade.toggleZoneActive(id);
@@ -225,6 +240,7 @@ public class AdminWarehouseController {
     }
 
     @GetMapping("/shelves/new")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showCreateShelfForm(
             @RequestParam(name = "zoneId", required = false) Long zoneId,
             Model model) {
@@ -242,6 +258,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/shelves")
+    @PreAuthorize("hasRole('ADMIN')")
     public String createShelf(
             @Valid @ModelAttribute("shelfRequest") ShelfRequest shelfRequest,
             BindingResult bindingResult,
@@ -263,6 +280,7 @@ public class AdminWarehouseController {
     }
 
     @GetMapping("/shelves/{id}/edit")
+    @PreAuthorize("hasRole('ADMIN')")
     public String showEditShelfForm(
             @PathVariable("id") Long id,
             Model model,
@@ -288,6 +306,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/shelves/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public String updateShelf(
             @PathVariable("id") Long id,
             @Valid @ModelAttribute("shelfRequest") ShelfRequest shelfRequest,
@@ -335,6 +354,7 @@ public class AdminWarehouseController {
     }
 
     @PostMapping("/shelves/{id}/toggle")
+    @PreAuthorize("hasRole('ADMIN')")
     public String toggleShelfActive(@PathVariable("id") Long id, RedirectAttributes redirectAttributes) {
         try {
             ShelfResponse updated = adminViewFacade.toggleShelfActive(id);
@@ -366,5 +386,14 @@ public class AdminWarehouseController {
         model.addAttribute("storageTypes", StorageType.values());
         model.addAttribute("isEdit", isEdit);
         model.addAttribute("shelfId", shelfId);
+    }
+
+    private boolean canManageMasterData() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return false;
+        }
+        return authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
     }
 }

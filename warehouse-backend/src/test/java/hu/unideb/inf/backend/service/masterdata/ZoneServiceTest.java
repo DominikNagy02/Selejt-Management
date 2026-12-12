@@ -133,7 +133,7 @@ class ZoneServiceTest {
         assertEquals("Z-A", created.code());
         assertEquals("Normál", created.name());
         assertTrue(created.active());
-        verify(auditService).recordEvent("ZONE", 20L, "CREATED", "code=Z-A", 42L);
+        verify(auditService).recordEvent("ZONE", 20L, "CREATE", "code=Z-A", 42L);
 
         when(zoneRepository.existsByWarehouseIdAndCode(1L, "Z-B")).thenReturn(false);
         ZoneResponse createdInactive = zoneService.create(

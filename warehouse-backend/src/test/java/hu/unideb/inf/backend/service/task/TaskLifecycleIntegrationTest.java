@@ -9,12 +9,14 @@ import hu.unideb.inf.backend.model.entity.StockReservationEntity;
 import hu.unideb.inf.backend.model.entity.TaskEntity;
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
+import hu.unideb.inf.backend.repository.DeliveryOrderLineRepository;
 import hu.unideb.inf.backend.repository.DeliveryOrderRepository;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
 import hu.unideb.inf.backend.repository.LotRepository;
 import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.ShelfRepository;
 import hu.unideb.inf.backend.repository.StockReservationRepository;
+import hu.unideb.inf.backend.repository.TaskLineRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.repository.WarehouseRepository;
 import hu.unideb.inf.backend.repository.ZoneRepository;
@@ -77,7 +79,13 @@ class TaskLifecycleIntegrationTest {
     private StockReservationRepository stockReservationRepository;
 
     @Autowired
+    private TaskLineRepository taskLineRepository;
+
+    @Autowired
     private TaskRepository taskRepository;
+
+    @Autowired
+    private DeliveryOrderLineRepository deliveryOrderLineRepository;
 
     @Autowired
     private DeliveryOrderRepository deliveryOrderRepository;
@@ -155,7 +163,9 @@ class TaskLifecycleIntegrationTest {
         jdbcTemplate.update("DELETE FROM stock_movements");
         jdbcTemplate.update("DELETE FROM audit_events");
         stockReservationRepository.deleteAll();
+        taskLineRepository.deleteAll();
         taskRepository.deleteAll();
+        deliveryOrderLineRepository.deleteAll();
         deliveryOrderRepository.deleteAll();
         inventoryItemRepository.deleteAll();
         lotRepository.deleteAll();
@@ -287,6 +297,25 @@ class TaskLifecycleIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
 
+        // Mismatched completedQuantity (both smaller and larger than expected 3) is rejected with 400 and rolls back
+        mockMvc.perform(post("/api/v1/tasks/{id}/complete", taskId)
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"S-LC-01","completedQuantity":2}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
+        mockMvc.perform(post("/api/v1/tasks/{id}/complete", taskId)
+                        .header(HttpHeaders.AUTHORIZATION, workerOneBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scannedShelfCode":"S-LC-01","completedQuantity":5}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value("https://smartwms.hu/errors/invalid-parameter"));
+
         // Worker cancel without reason is rejected with 400
         mockMvc.perform(post("/api/v1/tasks/{id}/cancel", taskId)
                         .header(HttpHeaders.AUTHORIZATION, workerOneBearer))
@@ -354,14 +383,14 @@ class TaskLifecycleIntegrationTest {
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         Long cancelActorId = jdbcTemplate.queryForObject(
-                "SELECT performed_by FROM audit_events WHERE entity_type = 'DELIVERY_ORDER' AND entity_id = ? AND action = 'CANCELLED'",
+                "SELECT performed_by FROM audit_events WHERE entity_type = 'DELIVERY_ORDER' AND entity_id = ? AND action = 'CANCEL'",
                 Long.class,
                 secondOrderId
         );
         assertEquals(dispatcherId, cancelActorId);
 
         Long cascadedTaskCancelActor = jdbcTemplate.queryForObject(
-                "SELECT performed_by FROM audit_events WHERE entity_type = 'TASK' AND entity_id = ? AND action = 'CANCELLED'",
+                "SELECT performed_by FROM audit_events WHERE entity_type = 'TASK' AND entity_id = ? AND action = 'CANCEL'",
                 Long.class,
                 secondTaskId
         );

@@ -4,11 +4,11 @@ import hu.unideb.inf.backend.model.entity.InventoryItemEntity;
 import hu.unideb.inf.backend.model.entity.LotEntity;
 import hu.unideb.inf.backend.model.entity.ProductEntity;
 import hu.unideb.inf.backend.model.entity.ShelfEntity;
-import hu.unideb.inf.backend.model.entity.TaskEntity;
 import hu.unideb.inf.backend.model.entity.UserEntity;
 import hu.unideb.inf.backend.model.entity.WarehouseEntity;
 import hu.unideb.inf.backend.model.entity.ZoneEntity;
 import hu.unideb.inf.backend.repository.InventoryItemRepository;
+import hu.unideb.inf.backend.repository.ProductRepository;
 import hu.unideb.inf.backend.repository.TaskRepository;
 import hu.unideb.inf.backend.repository.UserRepository;
 import hu.unideb.inf.backend.service.UserService;
@@ -109,6 +109,8 @@ class LiveAdminViewFacadeTest {
     @Mock
     private InventoryItemRepository inventoryItemRepository;
     @Mock
+    private ProductRepository productRepository;
+    @Mock
     private TaskRepository taskRepository;
     @Mock
     private UserRepository userRepository;
@@ -129,6 +131,7 @@ class LiveAdminViewFacadeTest {
                 reportService,
                 userService,
                 inventoryItemRepository,
+                productRepository,
                 taskRepository,
                 userRepository,
                 FIXED_CLOCK
@@ -143,18 +146,19 @@ class LiveAdminViewFacadeTest {
     @Test
     @DisplayName("Dashboard KPI counters should aggregate product, critical stock, and active task counts")
     void dashboardKpiCounters_shouldAggregateValues() {
-        ProductResponse p1 = productResponse(1L, "SKU-1", ZoneType.NORMAL);
-        ProductResponse p2 = productResponse(2L, "SKU-2", ZoneType.CHILLED);
-        given(productService.findAll(null, null, true, Pageable.unpaged())).willReturn(pageOf(p1, p2));
+        given(productRepository.countByActiveTrue()).willReturn(2L);
         given(reportService.inventorySummary(null, null, true)).willReturn(List.of(
                 new InventorySummaryItemDto(1L, "SKU-1", "Termék 1", 2, 0, 2, 10, true)
         ));
-        given(taskRepository.findByStatus(TaskStatus.PENDING)).willReturn(List.of(new TaskEntity(), new TaskEntity()));
-        given(taskRepository.findByStatus(TaskStatus.IN_PROGRESS)).willReturn(List.of(new TaskEntity()));
+        given(taskRepository.countByStatusIn(List.of(TaskStatus.PENDING, TaskStatus.IN_PROGRESS))).willReturn(3L);
 
         assertThat(facade.getTotalProducts()).isEqualTo(2);
         assertThat(facade.getCriticalStockCount()).isEqualTo(1);
         assertThat(facade.getActiveTasksCount()).isEqualTo(3);
+
+        verify(productRepository).countByActiveTrue();
+        verify(taskRepository).countByStatusIn(List.of(TaskStatus.PENDING, TaskStatus.IN_PROGRESS));
+        verify(productService, never()).findAll(any(), any(), any(), any());
     }
 
     @Test
@@ -565,7 +569,7 @@ class LiveAdminViewFacadeTest {
         UserResponse activeUser = new UserResponse(5L, "u1", "Teszt User", Role.WORKER, true, FIXED_INSTANT, FIXED_INSTANT);
         UserResponse inactiveUser = new UserResponse(5L, "u1", "Teszt User", Role.WORKER, false, FIXED_INSTANT, FIXED_INSTANT);
         UserCreateRequest createUserReq = new UserCreateRequest("u1", "Secret123!", "Teszt User", Role.WORKER, true);
-        given(userService.getUsers(null, null)).willReturn(List.of(activeUser));
+        given(userService.getUsers(null, null, Pageable.unpaged())).willReturn(pageOf(activeUser));
         given(userService.createUser(createUserReq)).willReturn(activeUser);
         given(userService.getUserById(5L)).willReturn(activeUser);
         given(userService.updateUser(eq(5L), any(UserUpdateRequest.class))).willReturn(inactiveUser);

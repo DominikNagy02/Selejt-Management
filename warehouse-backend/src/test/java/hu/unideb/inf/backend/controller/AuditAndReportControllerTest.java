@@ -1,13 +1,13 @@
 package hu.unideb.inf.backend.controller;
 
 import hu.unideb.inf.backend.config.ClockConfig;
-import hu.unideb.inf.backend.service.audit.AuditEventResponse;
 import hu.unideb.inf.backend.service.audit.AuditService;
 import hu.unideb.inf.backend.service.report.InventoryPdfExportService;
-import hu.unideb.inf.backend.service.report.MovementHistoryReportResponse;
 import hu.unideb.inf.backend.service.report.ReportService;
+import hu.unideb.inf.core.dto.AuditEventResponse;
 import hu.unideb.inf.core.dto.AuditLogResponse;
 import hu.unideb.inf.core.dto.InventorySummaryItemDto;
+import hu.unideb.inf.core.dto.MovementHistoryReportResponse;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.enums.MovementType;
 import hu.unideb.inf.core.enums.ZoneType;
@@ -64,7 +64,7 @@ class AuditAndReportControllerTest {
                 null, null, null, 5L, "S-01", 0, 20, null, null, 2L, "worker1", FROM
         );
         AuditEventResponse event = new AuditEventResponse(
-                2L, "TASK", 99L, "COMPLETED", "type=PICKING", 2L, "worker1", FROM
+                2L, "TASK", 99L, "COMPLETE", "type=PICKING", 2L, "worker1", FROM
         );
         InventorySummaryItemDto summary = new InventorySummaryItemDto(
                 10L, "SKU-1", "Termék", 20, 4, 16, 25, true
@@ -123,7 +123,7 @@ class AuditAndReportControllerTest {
                         .param("from", FROM.toString())
                         .param("to", TO.toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].action").value("COMPLETED"));
+                .andExpect(jsonPath("$.content[0].action").value("COMPLETE"));
 
         mockMvc.perform(get("/api/v1/reports/inventory-summary")
                         .param("warehouseId", "1")

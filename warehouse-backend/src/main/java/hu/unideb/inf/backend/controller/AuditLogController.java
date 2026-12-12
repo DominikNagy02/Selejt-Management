@@ -1,7 +1,7 @@
 package hu.unideb.inf.backend.controller;
 
-import hu.unideb.inf.backend.service.audit.AuditEventResponse;
 import hu.unideb.inf.backend.service.audit.AuditService;
+import hu.unideb.inf.core.dto.AuditEventResponse;
 import hu.unideb.inf.core.dto.AuditLogResponse;
 import hu.unideb.inf.core.dto.PageResponse;
 import hu.unideb.inf.core.enums.MovementType;
